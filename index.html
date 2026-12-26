@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><title>Glace vive</title>
+<meta name="claude:search" content="Jeu de hockey sur glace en 3D et en réalité virtuelle, en français. On joue attaquant, défenseur ou gardien, en match ou à l'entraînement, avec un vrai bâton sur lequel une manette Meta Quest est attachée, ou à l'écran avec souris et clavier. Aréna réaliste, équipes rouge et bleue. VR hockey game, WebXR, ice hockey simulator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--ice:#eef6fa;--ink:#12233f;--red:#c4122f;--blue:#0a4da2;--pale:#d5e6ef}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--ice);color:var(--ink);font:17px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,button,legend,.pick,#sb,#msg{font-family:"Barlow Condensed",Impact,sans-serif}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;outline:0;background:#131a22}
+main{position:relative}
+#home{min-height:100vh;min-height:100svh;display:flex;pointer-events:none}
+.card{pointer-events:auto;width:min(480px,100%);background:var(--ice);padding:clamp(20px,3.2vh,36px) clamp(16px,3vw,36px);display:flex;flex-direction:column;justify-content:center;gap:clamp(8px,1.5vh,14px);border-right:10px solid var(--red)}
+h1{font-size:clamp(52px,9vh,84px);font-weight:800;line-height:.88;margin:0;letter-spacing:-.01em}
+.card p{margin:0}
+fieldset{border:0;padding:0;margin:0 0 6px;display:grid;grid-template-columns:74px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;align-items:center}
+legend{float:left;font-weight:600;font-size:20px;padding:0}
+label span{display:grid;place-items:center;min-height:44px;background:var(--pale);font:700 20px/1 "Barlow Condensed",Impact,sans-serif;cursor:pointer;border-radius:4px;text-align:center}
+label input{position:absolute;opacity:0}label input:checked+span{background:var(--ink);color:#fff}label input:focus-visible+span,button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button{border:0;border-radius:4px;min-height:48px;padding:8px 18px;font-weight:700;font-size:23px;cursor:pointer;background:var(--ink);color:#fff}
+button:hover{filter:brightness(1.15)}button.red{background:var(--red)}button.pale{background:var(--pale);color:var(--ink)}button:disabled{background:var(--pale);color:#5b6d80;cursor:default;filter:none}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row button{flex:1 1 170px}#vrnote,#stickst{font-size:15px}#vrnote:empty{display:none}
+a{color:var(--blue)}
+section{position:relative;padding:clamp(36px,6vw,80px) max(5vw,16px)}section>div{max-width:1160px;margin:auto}
+#guide{background:var(--red);color:#fff}#guide h2,#safe h2{font-size:clamp(34px,5vw,52px);line-height:1.02;margin:0 0 20px;font-weight:800}
+.two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
+svg{width:100%;height:auto;display:block}svg text{font:700 21px "Barlow Condensed",Impact,sans-serif;fill:#fff}
+ol{margin:0;padding-left:1.3em}li{margin-bottom:12px;max-width:62ch}li::marker{font-weight:600}h3{font-size:26px;margin:0 0 4px}
+#safe{background:var(--ice)}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.three p{margin:0}
+.over{display:none;position:fixed;color:#fff}
+#sb{top:0;left:50%;transform:translateX(-50%);background:#0b111b;padding:8px 22px;font-size:25px;font-weight:700;white-space:pre;border-radius:0 0 6px 6px;pointer-events:none}
+#msg{top:17%;left:0;right:0;text-align:center;pointer-events:none;opacity:0;transition:opacity .2s;text-shadow:0 2px 14px #0009}#msg.on{opacity:1}#msg b{display:block;font-size:clamp(40px,8vw,76px);font-weight:800;line-height:1}#msg span{font-size:25px;font-weight:600}
+#help{bottom:18px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);background:#0b111bd9;padding:8px 16px;border-radius:4px;font-size:16px;opacity:0;transition:opacity .4s;pointer-events:none;text-align:center}#help.on{opacity:1}
+#pause{top:10px;right:12px;font-size:18px;min-height:44px}
+#joy{left:22px;bottom:26px;width:128px;height:128px;border-radius:50%;background:#ffffff40;border:2px solid #fff9;touch-action:none}#joy i{position:absolute;left:39px;top:39px;width:46px;height:46px;border-radius:50%;background:#fff}
+#menu{inset:0;background:#0b111bb0;place-items:center;padding:16px}#menu div{background:var(--ice);color:var(--ink);padding:28px;width:min(430px,100%);border-top:10px solid var(--red)}#menu h2{margin:0;font-size:46px;line-height:1}#menu button{width:100%;margin-top:10px}
+body.play{overflow:hidden}body.play main{display:none}body.play .over{display:block}body.play #menu{display:none}body.play.paused #menu{display:grid}
+@media(hover:hover){body.play #joy{display:none}}
+@media(max-width:760px){#home{align-items:flex-end;padding-top:38vh}.card{border-right:0;border-top:10px solid var(--red)}.two,.three{grid-template-columns:minmax(0,1fr)}#sb{font-size:18px;left:0;transform:none;border-radius:0 0 6px 0}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head>
+<body>
+<canvas id="view" tabindex="-1" aria-label="Vue de la patinoire"></canvas>
+<main>
+<div id="home"><div class="card">
+  <h1>Glace vive</h1>
+  <p>Hockey en réalité virtuelle, joué avec ton vrai bâton.</p>
+  <div id="opts"></div>
+  <div class="row"><button id="vr" class="red" disabled>Entrer en VR</button><button id="go">Jouer à l’écran</button></div>
+  <button id="arcal" class="pale" hidden>Calibrer en voyant ma pièce</button>
+  <p id="vrnote" role="status"></p>
+  <p id="stickst"></p>
+  <p><a href="#guide">Comment fixer la manette au bâton</a></p>
+</div></div>
+<section id="guide"><div class="two">
+  <svg viewBox="0 0 620 430" role="img" aria-label="Bâton de hockey : manette attachée sous la main du haut, talon posé au sol">
+    <rect y="372" width="620" height="58" fill="#eef6fa"/><path d="M84 40 412 352" stroke="#12233f" stroke-width="15" stroke-linecap="round"/><path d="M84 40 124 78" stroke="#fff" stroke-width="17" stroke-linecap="round"/>
+    <path d="M402 342q10 26 36 28h104q14 0 12-12-2-14-20-14-62 2-118-14z" fill="#12233f"/>
+    <g transform="translate(212 162) rotate(43.5)"><rect x="-44" y="-40" width="88" height="34" rx="16" fill="#fff"/><ellipse cx="34" cy="-32" rx="31" ry="25" fill="#fff"/><circle cx="38" cy="-37" r="8" fill="#12233f"/><circle cx="22" cy="-29" r="4.5" fill="#12233f"/><circle cx="52" cy="-24" r="4.5" fill="#12233f"/><path d="M-30-43v55M4-43v55" stroke="#ffd21f" stroke-width="9"/></g>
+    <circle cx="428" cy="370" r="9" fill="#ffd21f"/>
+    <text x="146" y="46">Main du haut</text><text x="296" y="128">Manette, deux attaches serrées</text><text x="452" y="318">Lame</text><text x="318" y="410" style="fill:#12233f">Talon immobile pour calibrer</text>
+  </svg>
+  <div><h2>Attache la manette, puis calibre</h2><ol>
+    <li>Fixe une manette Touch sur le manche, à environ 15 cm sous ta main du haut. Deux attaches velcro bien serrées : elle ne doit pas bouger du tout.</li>
+    <li>Dans les réglages du Quest, désactive le passage automatique des manettes aux mains.</li>
+    <li>Dans le menu du jeu, choisis « Vrai bâton ». Regarde un bouton pendant une seconde pour l’activer.</li>
+    <li>Pose le talon au sol et fais tourner le manche sept secondes sans déplacer le talon.</li>
+    <li>Prends ta position de jeu, lame à plat. Le jeu connaît alors la longueur, l’angle et la face de ta lame.</li>
+  </ol></div></div></section>
+<section id="safe"><div><h2>Avant de sauter sur la glace</h2><div class="three">
+  <div><h3>Patiner</h3><p>Penche-toi vers où tu veux aller : le point rouge sort du cercle bleu et tu accélères. Reviens au centre pour glisser. Le gardien, lui, bouge pour vrai et plie les genoux pour le papillon.</p></div>
+  <div><h3>Jouer avec les autres</h3><p>Tape la lame sur la glace pour demander la passe. Lève la lame au-dessus de ta tête deux secondes pour la pause. Si la rondelle sort de ta vue, une flèche apparaît sur la glace.</p></div>
+  <div><h3>Dégager la pièce</h3><p>Prévois 3 m sur 3 m, sans lampe, écran ni personne à portée de bâton. La limite du Quest suit le casque et la manette, mais pas la lame. Pas de vraie rondelle ni de balle.</p></div>
+</div></div></section>
+</main>
+<div id="sb" class="over"></div><div id="msg" class="over" aria-live="polite"><b></b><span></span></div><div id="help" class="over"></div>
+<button id="pause" class="over">Pause</button><div id="joy" class="over"><i></i></div>
+<div id="menu" class="over"><div><h2 id="ptitle">Pause</h2><p id="pstats"></p><button id="cont" class="red">Continuer</button><button id="again">Nouvelle partie</button><button id="quit" class="pale">Accueil</button></div></div>
+<script type="module" src="js/main.js"></script>
+</body></html>

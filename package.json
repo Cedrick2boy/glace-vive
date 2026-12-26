@@ -1,0 +1,11 @@
+{
+  "name": "glace-vive",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test test/unit.test.mjs"
+  },
+  "devDependencies": { "iwer": "^2.0.0", "three": "0.180.0" }
+}

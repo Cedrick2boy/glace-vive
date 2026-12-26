@@ -1,0 +1,21 @@
+// Quest 3 émulé (IWER) : entre en VR, calibre un faux vrai bâton sans bouton, joue chaque poste.
+import { createRequire } from 'node:module'; import { readFileSync } from 'node:fs'; const { chromium } = createRequire('/')('playwright');
+const out = process.argv[2] || '.', b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 640, height: 400 } }); let err = 0;
+p.on('pageerror', e => { err++; console.log('ERREUR', e.message, e.stack?.split('\n')[1]); });
+await p.addInitScript(readFileSync(new URL('../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8') + ';window.xrd=new IWER.XRDevice(IWER.metaQuest3);xrd.installRuntime({forceInstall:true});xrd.stereoEnabled=false;');
+await p.goto('http://localhost:8080/'); await p.waitForSelector('body.ready', { timeout: 60000 });
+await p.evaluate(() => { xrd.position.set(0, 1.7, 0); xrd.controllers.right.position.set(.3, 1, -.2); xrd.controllers.left.position.set(-.3, 1, -.2); });
+await p.click('#vr', { timeout: 5000 }); await p.waitForTimeout(2500); console.log('session', await p.evaluate(() => JSON.stringify(__gv.state)), 'menu', await p.evaluate(() => __gv.hud.menu.visible)); await p.screenshot({ path: out + '/xr-menu.png' });
+// vrai bâton simulé : manette gauche, talon à 1,12 m
+const r = await p.evaluate(() => new Promise(done => {
+  __gv.scene.visible = false; __gv.choose('cal:real'); const c = xrd.controllers.left, L = [.04, -.07, -1.12]; const Q = c.quaternion.constructor; let i = 0;
+  const rot = (q, v) => { const [x, y, z, w] = q, [a, b, d] = v, ix = w * a + y * d - z * b, iy = w * b + z * a - x * d, iz = w * d + x * b - y * a, iw = -x * a - y * b - z * d; return [ix * w + iw * -x + iy * -z - iz * -y, iy * w + iw * -y + iz * -x - ix * -z, iz * w + iw * -z + ix * -y - iy * -x]; };
+  const eul = (x, y, z) => { const c1 = Math.cos(x / 2), c2 = Math.cos(y / 2), c3 = Math.cos(z / 2), s1 = Math.sin(x / 2), s2 = Math.sin(y / 2), s3 = Math.sin(z / 2); return [s1 * c2 * c3 + c1 * s2 * s3, c1 * s2 * c3 - s1 * c2 * s3, c1 * c2 * s3 + s1 * s2 * c3, c1 * c2 * c3 - s1 * s2 * s3]; };
+  window.pose = (x, y, z, heel) => { const q = eul(x, y, z), o = rot(q, L); c.quaternion.set(...q); c.position.set(heel[0] - o[0], heel[1] - o[1], heel[2] - o[2]); };
+  const h = [.1, .01, -.7], t0 = performance.now(); (function f() { const k = __gv.cal, t = (performance.now() - t0) / 1000; if (k?.phase === 'pivot') pose(-.9 + .3 * Math.sin(t * 2.3), .2 * Math.cos(t * 1.7), .35 * Math.cos(t * 2.3), h); else pose(-.9, 0, 0, h); if ((!k || t > 30)) return done({ t, calib: __gv.calib && { hand: __gv.calib.hand, rms: __gv.calib.rms, len: __gv.calib.len, floorY: __gv.calib.floorY, real: __gv.calib.real }, err: k?.err, phase: k?.phase }); setTimeout(f, 8); })();
+})); console.log('calibration', JSON.stringify(r)); await p.evaluate(() => { __gv.scene.visible = true; }); await p.waitForTimeout(1200); await p.screenshot({ path: out + '/xr-cal.png' });
+await p.evaluate(() => { __gv.hud.closeMenu(); __gv.opt.mode = 'drill'; __gv.choose('go'); xrd.quaternion.set(-.42, 0, 0, .907); }); await p.waitForTimeout(1500); await p.screenshot({ path: out + '/xr-baton.png' }); await p.evaluate(() => xrd.quaternion.set(0, 0, 0, 1));
+for (const role of ['att', 'def', 'gar']) { await p.evaluate(r => { Object.assign(__gv.opt, { role: r, mode: 'match', size: 3 }); xrd.position.set(0, 1.7, 0); __gv.choose('go'); }, role); await p.waitForTimeout(3000);
+  const z0 = await p.evaluate(() => __gv.head.z); await p.evaluate(r => { __gv.game.state = 'play'; r === 'gar' ? xrd.position.set(0, 1.25, 0) : xrd.position.set(0, 1.66, -.25); }, role); await p.waitForTimeout(3000);
+  console.log(role, await p.evaluate(z => JSON.stringify({ avance: +(z - __gv.head.z).toFixed(2), vitesse: +__gv.vel.length().toFixed(2), papillon: +__gv.me.fly.toFixed(2), lame: !!__gv.me.blade1, yLame: +__gv.bladeNow.elements[13].toFixed(3), mitaine: !!__gv.me.glove, etat: __gv.game.state }), z0)); await p.screenshot({ path: `${out}/xr-${role}.png` }); }
+await p.evaluate(() => __gv.renderer.xr.getSession().end()); await p.waitForTimeout(800); console.log('fin', await p.evaluate(() => JSON.stringify(__gv.state)), 'erreurs', err); await b.close();
