@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { solvePivot, stanceFrame, Calibrator } from '../js/stick.js';
+import { solvePivot, stanceFrame, Calibrator, TwoHands } from '../js/stick.js';
 import { stepPuck, substeps, makePuck, layFlat, spinOf, rinkSDF, PUCK } from '../js/physics.js';
 
 const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647 - 0.5; })();
@@ -67,4 +67,14 @@ test('but valide, tir à côté refusé, bandes étanches, aucune valeur invalid
   const fire = (x, y) => { const p = makePuck(); p.pos.set(x, y, -20); p.vel.set(0, 1, -30); let g = 0; for (let i = 0; i < 1200; i++) stepPuck(p, 1 / 1200, e => { if (e === 'goal') g++; }); return g; };
   assert.equal(fire(0.3, 0.5), 1); assert.equal(fire(1.4, 0.5), 0); assert.equal(fire(0, 1.6), 0);
   const p = makePuck(); p.vel.set(31, 4, 27); layFlat(p, 80); for (let i = 0; i < 12000; i++) { stepPuck(p, 1 / 1200); assert.ok(rinkSDF(p.pos.x, p.pos.z) <= 0.01); assert.ok(Number.isFinite(spinOf(p).length())); }
+});
+
+test('deux manettes : la main du bas dirige la lame, la torsion l’ouvre, une perte de suivi ne casse rien', () => {
+  const T = new TwoHands(), M = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.7, .2, .4)), top = new THREE.Vector3(-.1, 1.05, -.2), low = new THREE.Vector3(.15, .72, -.5), pos = () => new THREE.Vector3().setFromMatrixPosition(M), up = () => new THREE.Vector3(0, 1, 0).transformDirection(M);
+  assert.ok(T.update({ left: { p: top, q }, right: { p: low, q } }, true, M)); assert.equal(T.top, 'left'); assert.ok(Math.abs(pos().y) < .001); assert.ok(up().y > .999); const x0 = pos();
+  T.update({ left: { p: top, q }, right: { p: low, q } }, false, M); assert.ok(pos().distanceTo(x0) < 1e-6); assert.ok(up().y > .999);
+  T.update({ left: { p: top, q }, right: { p: low.clone().add(new THREE.Vector3(.15, 0, 0)), q } }, false, M); assert.ok(pos().x > x0.x + .2, 'la main du bas déplace la lame');
+  const d = low.clone().sub(top).normalize(), tw = new THREE.Quaternion().setFromAxisAngle(d, .5).multiply(q); T.update({ left: { p: top, q: tw }, right: { p: low, q } }, false, M); assert.ok(pos().distanceTo(x0) < 1e-6); assert.ok(up().y < .97, 'lame ouverte');
+  T.update({ left: { p: top, q }, right: { p: low, q } }, false, M); assert.ok(T.update({ left: { p: top, q } }, false, M)); assert.ok(pos().distanceTo(x0) < 1e-6);
+  const H = new TwoHands(); assert.ok(H.update({ left: { p: top, q }, right: { p: low } }, true, M)); assert.ok(pos().distanceTo(x0) < 1e-6);
 });

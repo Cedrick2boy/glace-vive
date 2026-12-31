@@ -27,7 +27,7 @@ section{position:relative;padding:clamp(36px,6vw,80px) max(5vw,16px)}section>div
 .two{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:center}
 svg{width:100%;height:auto;display:block}svg text{font:700 21px "Barlow Condensed",Impact,sans-serif;fill:#fff}
 ol{margin:0;padding-left:1.3em}li{margin-bottom:12px;max-width:62ch}li::marker{font-weight:600}h3{font-size:26px;margin:0 0 4px}
-#safe{background:var(--ice)}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}.three p{margin:0}
+#safe{background:var(--ice)}.three{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}.three p{margin:0}
 .over{display:none;position:fixed;color:#fff}
 #sb{top:0;left:50%;transform:translateX(-50%);background:#0b111b;padding:8px 22px;font-size:25px;font-weight:700;white-space:pre;border-radius:0 0 6px 6px;pointer-events:none}
 #msg{top:17%;left:0;right:0;text-align:center;pointer-events:none;opacity:0;transition:opacity .2s;text-shadow:0 2px 14px #0009}#msg.on{opacity:1}#msg b{display:block;font-size:clamp(40px,8vw,76px);font-weight:800;line-height:1}#msg span{font-size:25px;font-weight:600}
@@ -37,6 +37,7 @@ ol{margin:0;padding-left:1.3em}li{margin-bottom:12px;max-width:62ch}li::marker{f
 #menu{inset:0;background:#0b111bb0;place-items:center;padding:16px}#menu div{background:var(--ice);color:var(--ink);padding:28px;width:min(430px,100%);border-top:10px solid var(--red)}#menu h2{margin:0;font-size:46px;line-height:1}#menu button{width:100%;margin-top:10px}
 body.play{overflow:hidden}body.play main{display:none}body.play .over{display:block}body.play #menu{display:none}body.play.paused #menu{display:grid}
 @media(hover:hover){body.play #joy{display:none}}
+@media(max-width:1000px){.three{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){#home{align-items:flex-end;padding-top:38vh}.card{border-right:0;border-top:10px solid var(--red)}.two,.three{grid-template-columns:minmax(0,1fr)}#sb{font-size:18px;left:0;transform:none;border-radius:0 0 6px 0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -65,11 +66,12 @@ body.play{overflow:hidden}body.play main{display:none}body.play .over{display:bl
   <div><h2>Attache la manette, puis calibre</h2><ol>
     <li>Fixe une manette Touch sur le manche, à environ 15 cm sous ta main du haut. Deux attaches velcro bien serrées : elle ne doit pas bouger du tout.</li>
     <li>Dans les réglages du Quest, désactive le passage automatique des manettes aux mains.</li>
-    <li>Dans le menu du jeu, choisis « Vrai bâton ». Regarde un bouton pendant une seconde pour l’activer.</li>
+    <li>Dans le menu du jeu, choisis « Attaché au bâton ». Vise un bouton avec une manette et appuie sur la gâchette. Le joystick et le bouton A ou X marchent aussi.</li>
     <li>Pose le talon au sol et fais tourner le manche sept secondes sans déplacer le talon.</li>
     <li>Prends ta position de jeu, lame à plat. Le jeu connaît alors la longueur, l’angle et la face de ta lame.</li>
   </ol></div></div></section>
 <section id="safe"><div><h2>Avant de sauter sur la glace</h2><div class="three">
+  <div><h3>Sans rien attacher</h3><p>Choisis « Deux manettes » et tiens-les comme un bâton, une main en haut, l’autre plus bas. Prends ta position au départ : le jeu règle seul la longueur et l’angle. Le bouton A ou X refait ce réglage.</p></div>
   <div><h3>Patiner</h3><p>Penche-toi vers où tu veux aller : le point rouge sort du cercle bleu et tu accélères. Reviens au centre pour glisser. Le gardien, lui, bouge pour vrai et plie les genoux pour le papillon.</p></div>
   <div><h3>Jouer avec les autres</h3><p>Tape la lame sur la glace pour demander la passe. Lève la lame au-dessus de ta tête deux secondes pour la pause. Si la rondelle sort de ta vue, une flèche apparaît sur la glace.</p></div>
   <div><h3>Dégager la pièce</h3><p>Prévois 3 m sur 3 m, sans lampe, écran ni personne à portée de bâton. La limite du Quest suit le casque et la manette, mais pas la lame. Pas de vraie rondelle ni de balle.</p></div>

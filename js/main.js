@@ -4,7 +4,7 @@ import { Squad, bladeGeo } from './players.js';
 import { Game, LEVELS } from './game.js';
 import { Sound } from './audio.js';
 import { Hud } from './hud.js';
-import { Calibrator, loadCalibration, frameFromShaft } from './stick.js';
+import { Calibrator, loadCalibration, clearCalibration, frameFromShaft, TwoHands } from './stick.js';
 import { rinkSDF, RINK, layFlat } from './physics.js';
 
 const $ = id => document.getElementById(id), V3 = THREE.Vector3, clamp = THREE.MathUtils.clamp;
@@ -40,10 +40,12 @@ const buzz = { stick: null, glove: null };
 const game = new Game({
   roster: p => squad.roster(p), sound: (n, p, k) => { if (!demo) snd.play(n, p, k); },
   msg: (a, b, d) => { if (demo) return; hud.msg(a, b, d); const m = $('msg'); m.firstElementChild.textContent = a; m.lastElementChild.textContent = b || ''; m.classList.add('on'); clearTimeout(m.t); m.t = setTimeout(() => m.classList.remove('on'), d * 1000); },
-  haptic: (k, ms, who) => { for (const w of who === 'both' ? ['stick', 'glove'] : [who]) { const a = buzz[w]?.gamepad?.hapticActuators?.[0]; a?.pulse?.(clamp(k, 0, 1), ms); } },
+  haptic: (k, ms, who) => { for (const w of who === 'both' || (who === 'stick' && duoOn) ? ['stick', 'glove'] : [who]) { const a = buzz[w]?.gamepad?.hapticActuators?.[0]; a?.pulse?.(clamp(k, 0, 1), ms); } },
   speed: v => { const t = `${Math.round(v)} km/h`; radar = [t, 3]; }, place: (p, y) => place(p, y), over: () => setTimeout(() => { if (!demo && game.over) pause(); }, 5000)
 });
 let radar = ['', 0];
+// bâton à deux mains : capT = secondes restantes pour saisir la position de jeu
+const duo = new TwoHands(); let duoOn = false, capT = 0;
 
 // ---------- position du joueur ----------
 const head = new V3(0, 1.7, 0), headL = new V3(0, 1.7, 0), neutral = new V3(0, 1.7, 0), vel = new V3(), dir = new V3(), me = { head, vel, yaw: 0, blade0: null, blade1: null, fly: 0, fore: -1, gain: 1, scale: 1, assist: true, glove: null, grip: null };
@@ -54,10 +56,10 @@ function place(p, yaw) {
   else { rig.rotation.y = 0; rig.position.set(p.x, 0, p.z); desk.yaw = yaw; }
   rig.updateMatrixWorld(true); head.set(p.x, head.y, p.z);
 }
-function recenter() { neutral.copy(headL); }
+function recenter() { neutral.copy(headL); capT = 1; }
 
 // ---------- lancement, pause ----------
-function startGame() { save(); snd.start(); demo = false; paused = false; document.body.classList.add('play'); hud.closeMenu(); game.start(opt); if (!inXR) canvasEl.focus(); showHelp(); }
+function startGame() { save(); snd.start(); demo = false; paused = false; document.body.classList.add('play'); hud.closeMenu(); capT = 2.5; game.start(opt); if (!inXR) canvasEl.focus(); showHelp(); }
 function startDemo() { demo = true; paused = false; document.body.classList.remove('play', 'paused'); game.start({ role: null, mode: 'match', size: 5, level: 'pro', minutes: 20 }); own.visible = false; if (inXR) { place(new V3(0, 0, 9), 0); } }
 function pause() { if (demo || paused) return; paused = true; document.body.classList.add('paused'); drawScore(); if (inXR) hud.openMenu(head, me.yaw); }
 function resume() { paused = false; document.body.classList.remove('paused'); hud.closeMenu(); recenter(); skip = 2; }
@@ -65,30 +67,35 @@ function showHelp() { $('help').textContent = opt.role === 'gar' ? 'A et D : gli
 function choose(id) {
   const [k, v] = id.split(':');
   if (k === 'go') startGame(); else if (k === 'resume') game.over ? startGame() : resume(); else if (k === 'home') { startDemo(); if (inXR) hud.openMenu(head, me.yaw); }
+  else if (id === 'cal:duo') { calib = null; clearCalibration(); capT = 3; syncPage(); snd.play('tap', head, 1); }
   else if (k === 'cal') { cal = new Calibrator(v === 'real'); hud.closeMenu(); } else if (k === 'exit') renderer.xr.getSession()?.end();
   else { const r = ROWS.find(r => r[1] === k); opt[k] = r[2].find(o => String(o[0]) === v)[0]; save(); syncPage(); }
 }
 function drawMenu() {
-  const c = calib ? (calib.real ? 'Bâton réel calibré' : 'Bâton rapide') : 'Bâton non calibré';
+  const c = seen;
   const rows = ROWS.map(([label, k, o]) => ({ label, opts: o.map(([v, text]) => ({ id: `${k}:${v}`, text, on: opt[k] === v })) }));
-  rows.push({ label: 'Bâton', opts: [{ id: 'cal:real', text: 'Vrai bâton', on: calib?.real }, { id: 'cal:quick', text: 'Sans attache', on: calib && !calib.real }] });
+  rows.push({ label: 'Bâton', opts: [{ id: 'cal:duo', text: 'Deux manettes', on: !calib?.real }, { id: 'cal:real', text: 'Attaché au bâton', on: calib?.real }] });
   if (ar) hud.setMenu('Calibration', c, [rows.at(-1)], [{ id: 'exit', text: 'Terminer', primary: true }]);
   else hud.setMenu(paused ? (game.over ? 'Match terminé' : 'Pause') : 'Glace vive', paused ? `${game.score[0]} à ${game.score[1]}` : c, rows, paused ? [{ id: 'resume', text: game.over ? 'Rejouer' : 'Continuer', primary: true }, { id: 'go', text: 'Nouveau' }, { id: 'home', text: 'Accueil' }] : [{ id: 'go', text: 'Sauter sur la glace', primary: true }]);
 }
 
 // ---------- entrées XR ----------
+let seen = '';
+const lasers = [0, 1].map(i => { const c = renderer.xr.getController(i), g = new THREE.CylinderGeometry(.002, .004, 1, 6); g.rotateX(-Math.PI / 2); g.translate(0, 0, -.5); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#ff9d00', transparent: true, opacity: .85, depthTest: false })); m.renderOrder = 23; m.visible = false; const b = new THREE.Mesh(new THREE.CapsuleGeometry(.02, .07, 4, 10).rotateX(Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#12233f' })); b.visible = false; c.add(m, b); rig.add(c); const e = { c, m, b, click: false, on: false, o: new V3(), d: new V3(), len: 3 }; c.addEventListener('selectstart', () => { e.click = true; }); c.addEventListener('connected', ev => { e.on = ev.data.targetRayMode === 'tracked-pointer'; }); c.addEventListener('disconnected', () => { e.on = false; }); return e; });
 const grips = [0, 1].map(i => { const g = renderer.xr.getControllerGrip(i), h = renderer.xr.getHand(i); rig.add(g, h); const e = { g, h, src: null }; g.addEventListener('connected', ev => { e.src = ev.data; }); g.addEventListener('disconnected', () => { e.src = null; }); h.addEventListener('connected', ev => { if (ev.data.hand) e.hsrc = ev.data; }); h.addEventListener('disconnected', () => { e.hsrc = null; }); return e; });
 const prevBtn = {}; const hit = (k, on) => { const r = on && !prevBtn[k]; prevBtn[k] = on; return r; };
 function poses() { const o = {}; for (const e of grips) if (e.src && !e.src.hand && e.g.visible && e.src.handedness !== 'none') o[e.src.handedness] = { p: e.g.position.clone(), q: e.g.quaternion.clone(), src: e.src }; return o; }
 function hands() { const o = {}; for (const e of grips) { const a = e.h.joints?.['middle-finger-phalanx-proximal'], b = e.h.joints?.wrist; if (e.hsrc && a?.visible && b?.visible) o[e.hsrc.handedness] = a.position.clone().multiplyScalar(.75).addScaledVector(b.position, .25).addScaledVector(t1.set(0, -1, 0).applyQuaternion(a.quaternion), .03); } return o; }
-const bladeNow = new THREE.Matrix4(), bladeOld = new THREE.Matrix4(), topW = new V3(), handDir = new V3(0, -.8, -.6), mt = new THREE.Matrix4(); let liftT = 0, tapV = 0, wasY = 1;
+const bladeNow = new THREE.Matrix4(), bladeOld = new THREE.Matrix4(), topW = new V3(), mt = new THREE.Matrix4(); let lowGap = .47, liftT = 0, tapV = 0, wasY = 1;
 
 function xrInput(dt, frame) {
   const vp = frame.getViewerPose(renderer.xr.getReferenceSpace()); if (!vp) return false;
   headL.copy(vp.transform.position); q1.copy(vp.transform.orientation); t1.set(0, 0, -1).applyQuaternion(q1); if (Math.hypot(t1.x, t1.z) > .2) yawL = Math.atan2(-t1.x, -t1.z); dir.copy(t1);
-  const P = poses(), H = Object.keys(P).length ? {} : hands(); let click = false, sx = 0, sy = 0, turn = 0, menuBtn = false;
-  for (const s in P) { const g = P[s].src.gamepad; if (!g) continue; const b = i => !!g.buttons[i]?.pressed; if (hit(s + 't', b(0))) click = true; if (hit(s + 'a', b(4))) recenter(); if (hit(s + 'b', b(5))) menuBtn = true; const ax = g.axes[2] || 0, ay = g.axes[3] || 0; if (Math.abs(ay) > .2 || (Math.abs(ax) > .2 && s === 'left')) { sx = Math.abs(ax) > .2 ? ax : 0; sy = ay; } if (s === 'right' && Math.abs(ax) > .7 && Math.abs(ay) < .5) { if (hit('snap', true)) turn = -Math.sign(ax) * Math.PI / 6; } else if (s === 'right') prevBtn.snap = false; }
+  const P = poses(), HA = hands(), H = Object.keys(P).length ? {} : HA; let okBtn = false, nav = null, sx = 0, sy = 0, turn = 0, menuBtn = false;
+  for (const s in P) { const g = P[s].src.gamepad; if (!g) continue; const b = i => !!g.buttons[i]?.pressed; if (hit(s + 'a', b(4))) { okBtn = true; recenter(); } if (hit(s + 'b', b(5))) menuBtn = true; const ax = g.axes[2] || 0, ay = g.axes[3] || 0; if (hud.menu.visible) { if (hit(s + 'n', Math.hypot(ax, ay) > .6)) nav = Math.abs(ax) > Math.abs(ay) ? [Math.sign(ax), 0] : [0, Math.sign(ay)]; continue; } if (Math.abs(ay) > .2 || (Math.abs(ax) > .2 && s === 'left')) { sx = Math.abs(ax) > .2 ? ax : 0; sy = ay; } if (s === 'right' && Math.abs(ax) > .7 && Math.abs(ay) < .5) { if (hit('snap', true)) turn = -Math.sign(ax) * Math.PI / 6; } else if (s === 'right') prevBtn.snap = false; }
   if (turn) { t1.copy(headL).applyAxisAngle(UPY, rig.rotation.y).add(rig.position); rig.rotation.y += turn; t2.copy(headL).applyAxisAngle(UPY, rig.rotation.y); rig.position.x = t1.x - t2.x; rig.position.z = t1.z - t2.z; skip = 2; }
+  const pts = {}; for (const w of ['left', 'right']) if (P[w]) pts[w] = P[w]; else if (HA[w]) pts[w] = { p: HA[w] };
+  const nm = w => P[w] ? 'manette' : HA[w] ? 'main' : 'absente'; seen = `Gauche : ${nm('left')}   Droite : ${nm('right')}`;
   const live = !demo && !paused && !cal && !ar;
   // pendant la mise au jeu, le centre suit le joueur : on repart toujours de sa vraie posture
   if (live && game.state === 'faceoff') neutral.lerp(headL, 1 - Math.exp(-dt * 4));
@@ -103,26 +110,28 @@ function xrInput(dt, frame) {
   head.copy(headL).applyMatrix4(rig.matrixWorld); limit(); me.yaw = yawL + rig.rotation.y; dir.applyAxisAngle(UPY, rig.rotation.y);
   me.fly = goalie ? clamp((neutral.y - headL.y - .1) / .28, 0, 1) : 0;
   // bâton
-  const side = opt.shoots; let ok = false, real = false; me.glove = me.grip = null; bladeOld.copy(bladeNow); buzz.stick = buzz.glove = null;
-  const sh = calib && P[calib.hand] ? calib.hand : P.right ? 'right' : P.left ? 'left' : null;
-  if (sh) {
-    const p = P[sh], o = P[sh === 'right' ? 'left' : 'right']; ok = true; buzz.stick = p.src; if (o) { buzz.glove = o.src; me.glove = t2.copy(o.p).applyMatrix4(rig.matrixWorld).clone(); }
+  const side = opt.shoots; let ok = false; me.glove = me.grip = null; bladeOld.copy(bladeNow); buzz.stick = buzz.glove = null;
+  const bound = calib?.real && P[calib.hand]; capT = Math.max(0, capT - dt); duoOn = false; lowGap = .47;
+  const both = !goalie && !bound && duo.update(pts, capT > 0 || (live && game.state === 'faceoff'), bladeNow);
+  if (both) { // deux mains sur le manche
+    ok = duoOn = true; bladeNow.premultiply(rig.matrixWorld); topW.copy(duo.topP).applyMatrix4(rig.matrixWorld); lowGap = duo.gap; const low = duo.top === 'left' ? 'right' : 'left'; buzz.stick = P[duo.top]?.src; buzz.glove = P[low]?.src;
+  } else if (P.left || P.right) {
+    const pref = goalie ? (side > 0 ? 'right' : 'left') : 'right', sh = bound ? calib.hand : P[pref] ? pref : P.right ? 'right' : 'left', other = sh === 'right' ? 'left' : 'right', p = P[sh], o = pts[other]; ok = true; buzz.stick = p.src; if (o) { buzz.glove = o.src; me.glove = o.p.clone().applyMatrix4(rig.matrixWorld); }
     topW.copy(p.p).applyMatrix4(rig.matrixWorld); me.grip = topW.clone();
-    if (calib && calib.hand === sh) { bladeNow.compose(p.p, p.q, t1.set(1, 1, 1)).multiply(calib.matrix).premultiply(rig.matrixWorld); real = calib.real; }
+    if (bound) bladeNow.compose(p.p, p.q, t1.set(1, 1, 1)).multiply(calib.matrix).premultiply(rig.matrixWorld);
     else { t1.set(0, 0, -1).applyQuaternion(p.q).applyAxisAngle(UPY, rig.rotation.y); if (t1.y > -.25) { t1.y = -.25; t1.normalize(); } frameFromShaft(topW, t1, 1.25, bladeNow); }
-  } else if (H.left || H.right) {
-    const a = side > 0 ? H.left : H.right, b = side > 0 ? H.right : H.left;
-    if (goalie) { const s = b || a; topW.copy(s).applyMatrix4(rig.matrixWorld); me.grip = topW.clone(); if (a && b) me.glove = a.clone().applyMatrix4(rig.matrixWorld); t1.set(-side * .15, -.9, -.4).normalize().applyAxisAngle(UPY, me.yaw); frameFromShaft(topW, t1, 1, bladeNow); ok = true; }
-    else if (a && b && a.distanceTo(b) > .12) { t1.subVectors(b, a).normalize(); handDir.lerp(t1, 1 - Math.exp(-dt * 28)).normalize(); topW.copy(a).applyMatrix4(rig.matrixWorld); frameFromShaft(topW, t1.copy(handDir).applyAxisAngle(UPY, rig.rotation.y), opt.handLen, bladeNow); ok = true; }
+  } else if (goalie && (H.left || H.right)) {
+    const a = side > 0 ? H.left : H.right, b = side > 0 ? H.right : H.left; topW.copy(b || a).applyMatrix4(rig.matrixWorld); me.grip = topW.clone(); if (a && b) me.glove = a.clone().applyMatrix4(rig.matrixWorld); t1.set(-side * .15, -.9, -.4).normalize().applyAxisAngle(UPY, me.yaw); frameFromShaft(topW, t1, 1, bladeNow); ok = true;
   }
   if (cal) { calibrate(dt, P, H, side); }
   if (ok) { floorClamp(); // coup de lame sur la glace : appel de passe
     t1.setFromMatrixPosition(bladeNow); const vy = (t1.y - wasY) / dt; if (t1.y < .035 && tapV < -1.1 && live) { snd.play('tap', t1, 1); game.h.haptic(.35, 25, 'stick'); game.tap(); } tapV = t1.y < .035 ? 0 : Math.min(vy, tapV * .8); wasY = t1.y;
     liftT = live && t1.y > head.y + .3 ? liftT + dt : 0; if (liftT > 1.8) { liftT = 0; menuBtn = true; } }
-  drawOwn(ok && !demo || !!cal || ar && ok, goalie);
+  drawOwn(ok && !hud.menu.visible && (!demo || !!cal || ar) || !!cal, goalie);
   if (skip > 0) { skip--; bladeOld.copy(bladeNow); } me.blade0 = ok ? bladeOld : null; me.blade1 = ok ? bladeNow : null;
   if (menuBtn && !demo) paused ? resume() : pause();
-  if (hud.menu.visible && !cal) { drawMenu(); const id = hud.gaze(dt, head, dir, click); if (id) { snd.start(); snd.play('tap', head, 1); choose(id); } }
+  const menu = hud.menu.visible && !cal, rays = []; for (const l of lasers) { l.b.visible = l.m.visible = menu && l.on && l.c.visible; if (l.m.visible) { l.c.getWorldPosition(l.o); l.d.set(0, 0, -1).transformDirection(l.c.matrixWorld); rays.push(l); } else l.click = false; }
+  if (menu) { drawMenu(); const id = hud.choose(dt, head, dir, rays, nav, okBtn, !rays.length || !!bound); for (const l of rays) { l.m.scale.z = l.len; l.click = false; } if (id) { snd.start(); snd.play('tap', head, 1); choose(id); } }
   // repères
   const lean = live && !goalie; hud.ring.visible = hud.dot.visible = lean; if (lean) { t1.copy(neutral).applyMatrix4(rig.matrixWorld); hud.ring.position.set(t1.x, .012, t1.z); hud.dot.position.set(head.x, .014, head.z); }
   hud.vig.visible = !!opt.comfort && live; hud.vig.material.opacity = THREE.MathUtils.lerp(hud.vig.material.opacity, clamp((vel.length() - 1.5) / 6, 0, .7), 1 - Math.exp(-dt * 6));
@@ -130,7 +139,7 @@ function xrInput(dt, frame) {
 }
 function calibrate(dt, P, H, side) {
   if (!Object.keys(P).length && H.left && H.right) { // mains suivies : on règle seulement la longueur du manche
-    cal.ht = (cal.ht || 0) + dt; hudCal(['Prends ta position de jeu', `Lame au sol, deux mains sur le manche : ${Math.max(0, Math.ceil(4 - cal.ht))} s`]); if (cal.ht > 4) { const a = side > 0 ? H.left : H.right, b = side > 0 ? H.right : H.left, d = b.clone().sub(a).normalize(); if (d.y < -.25) { opt.handLen = clamp(a.y / -d.y, .8, 1.6); save(); endCal('Longueur du bâton réglée'); } else cal.ht = 0; } return;
+    cal.ht = (cal.ht || 0) + dt; hudCal(['Prends ta position de jeu', `Lame au sol, deux mains sur le manche : ${Math.max(0, Math.ceil(4 - cal.ht))} s`]); if (cal.ht > 4) { const a = side > 0 ? H.left : H.right, b = side > 0 ? H.right : H.left, d = b.clone().sub(a).normalize(); if (d.y < -.25) { opt.handLen = clamp(a.y / -d.y, .8, 1.6); duo.len = opt.handLen; save(); endCal('Longueur du bâton réglée'); } else cal.ht = 0; } return;
   }
   cal.update(dt, P); hudCal(cal.text); if (cal.phase === 'done') { calib = loadCalibration() || cal.result; if (calib.real) rig.position.y = -calib.floorY; if (cal.t > 1.6) endCal(); }
 }
@@ -143,7 +152,7 @@ function drawOwn(on, goalie) {
   own.visible = on; if (!on) return; const left = opt.shoots < 0; me.fore = left ? 1 : -1; me.scale = goalie ? 1.25 : 1; oBlade.visible = !left; oBladeL.visible = left; const b = left ? oBladeL : oBlade; b.matrix.copy(bladeNow).scale(t1.set(me.scale, me.scale, 1)); b.matrixWorldNeedsUpdate = true; oBlade.material.color.set(goalie ? '#eeeeea' : '#17181b');
   t2.setFromMatrixPosition(bladeNow); by.subVectors(topW, t2); const L = by.length() + .12; by.normalize(); bz.setFromMatrixColumn(bladeNow, 0); bz.addScaledVector(by, -bz.dot(by)).normalize(); bx.crossVectors(by, bz);
   const at = (o, d, sy = 1) => { o.matrix.makeBasis(bx, by, bz).scale(t1.set(1, sy, 1)).setPosition(bx2.copy(t2).addScaledVector(by, d)); o.matrixWorldNeedsUpdate = true; };
-  at(oShaft, .02, L); at(oStripe, .45); at(oTape, L - .06); at(oG1, L - .13); at(oG2, L - .6); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14);
+  at(oShaft, .02, L); at(oStripe, .45); at(oTape, L - .06); at(oG1, L - .13); at(oG2, L - .13 - lowGap); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14);
 }
 const bx2 = new V3();
 
@@ -215,6 +224,6 @@ $('go').onclick = startGame; $('cont').onclick = () => choose('resume'); $('agai
 $('opts').innerHTML = ROWS.map(([l, k, o]) => `<fieldset><legend>${l}</legend>${o.map(([v, t]) => `<label><input type="radio" id="${k}-${v}" name="${k}" value="${v}"><span>${t}</span></label>`).join('')}</fieldset>`).join('');
 $('opts').addEventListener('change', e => choose(`${e.target.name}:${e.target.value}`));
 function drawScore() { const s = game.stats; $('ptitle').textContent = game.over ? 'Match terminé' : 'Pause'; $('pstats').textContent = opt.mode === 'match' ? `${game.score[0]} à ${game.score[1]}. ` + (opt.role === 'gar' ? `${s.saves} arrêts.` : `${s.goals} buts, ${s.shots} tirs cadrés, ${s.steals} rondelles volées.`) + (s.best ? ` Meilleur tir : ${Math.round(s.best * 3.6)} km/h.` : '') : game.line; $('cont').textContent = game.over ? 'Rejouer' : 'Continuer'; }
-function syncPage() { for (const [, k] of ROWS) { const r = $(`${k}-${opt[k]}`); if (r) r.checked = true; } $('stickst').textContent = calib ? (calib.real ? `Vrai bâton calibré, précision ${Math.round(calib.rms * 1000)} mm.` : 'Bâton rapide réglé.') : 'Aucun bâton calibré sur cet appareil.'; }
+function syncPage() { for (const [, k] of ROWS) { const r = $(`${k}-${opt[k]}`); if (r) r.checked = true; } $('stickst').textContent = calib ? (calib.real ? `Vrai bâton calibré, précision ${Math.round(calib.rms * 1000)} mm.` : '') : 'Bâton tenu avec les deux manettes, ou attache-en une à ton vrai bâton.'; }
 syncPage(); document.body.classList.add('ready');
 window.__gv = { game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };

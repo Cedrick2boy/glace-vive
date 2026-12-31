@@ -15,8 +15,9 @@ Le Quest n'autorise la VR que sur une adresse HTTPS. Le jeu est un simple dossie
 
 - Attache une manette Touch au manche, environ 15 cm sous la main du haut, sans aucun jeu.
 - Désactive le passage automatique manettes/mains dans les réglages du Quest.
-- Menu du jeu, « Vrai bâton » : 7 s de rotation, talon immobile, puis la position de jeu, lame à plat.
+- Menu du jeu, « Attaché au bâton » : 7 s de rotation, talon immobile, puis la position de jeu, lame à plat.
 - La calibration reste enregistrée dans le navigateur. Refais-la si la manette a bougé sur le manche.
+- Sans attache, choisis « Deux manettes » : la ligne entre les mains donne le manche, la rotation de la manette du haut ouvre la lame.
 - Sans manette, le jeu suit les deux mains sur le manche. C'est moins précis, surtout pour l'angle de la lame.
 
 ## Fichiers

@@ -8,6 +8,7 @@ export class Hud {
     this.camera = camera;
     [this.mc, this.mg, this.mt] = mk(1024, 1024);
     this.menu = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.7), new THREE.MeshBasicMaterial({ map: this.mt, transparent: true, depthTest: false })); this.menu.renderOrder = 20; this.menu.visible = false; scene.add(this.menu);
+    const fs = new THREE.Shape([[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]].map(p => new THREE.Vector2(...p))); fs.holes.push(new THREE.Path([[-.485, -.43], [-.485, .43], [.485, .43], [.485, -.43]].map(p => new THREE.Vector2(...p)))); this.frame = new THREE.Mesh(new THREE.ShapeGeometry(fs), new THREE.MeshBasicMaterial({ color: '#ff9d00', depthTest: false, transparent: true })); this.frame.renderOrder = 21; this.frame.visible = false; this.menu.add(this.frame);
     this.dotM = new THREE.Mesh(new THREE.RingGeometry(.012, .02, 24), new THREE.MeshBasicMaterial({ color: '#fff', depthTest: false, transparent: true })); this.dotM.renderOrder = 22; this.dotM.visible = false; scene.add(this.dotM);
     [this.tc, this.tg, this.tt] = mk(1024, 320);
     this.toast = new THREE.Mesh(new THREE.PlaneGeometry(2.6, .8125), new THREE.MeshBasicMaterial({ map: this.tt, transparent: true, depthTest: false })); this.toast.renderOrder = 19; this.toast.visible = false; scene.add(this.toast); this.tl = 0;
@@ -26,13 +27,27 @@ export class Hud {
     for (const r of rows) { g.textAlign = 'left'; g.font = F(40, 600); g.fillStyle = '#12233f'; g.fillText(r.label, 44, y + 40, 210); const w = (724 - (r.opts.length - 1) * 12) / r.opts.length; r.opts.forEach((o, i) => btn(o.id, o.text, 256 + i * (w + 12), y, w, 80, o.on)); y += 94; }
     const n = big.length, bw = (936 - (n - 1) * 14) / n; big.forEach((b, i) => btn(b.id, b.text, 44 + i * (bw + 14), 884, bw, 110, false, b.primary)); this.mt.needsUpdate = true;
   }
-  openMenu(head, yaw) { this.menu.visible = true; this.menu.position.set(head.x - Math.sin(yaw) * 1.9, head.y - .05, head.z - Math.cos(yaw) * 1.9); this.menu.rotation.set(0, yaw, 0); this.dwell = 0; this.lock = .8; }
+  openMenu(head, yaw) { this.menu.visible = true; this.menu.position.set(head.x - Math.sin(yaw) * 1.9, head.y - .05, head.z - Math.cos(yaw) * 1.9); this.menu.rotation.set(0, yaw, 0); this.dwell = 0; this.lock = .8; this.focus = null; this.hov = null; }
   closeMenu() { this.menu.visible = this.dotM.visible = false; }
-  /** Sélection au regard (1,1 s) ou gâchette. Renvoie l'id choisi. */
-  gaze(dt, o, d, click) {
-    if (!this.menu.visible) return null; this.menu.updateMatrixWorld(); this.lock = Math.max(0, this.lock - dt); this.ray.set(o, d); const h = this.ray.intersectObject(this.menu)[0]; this.dotM.visible = !!h; if (!h) { this.dwell = 0; return null; }
-    this.dotM.position.copy(h.point); this.dotM.quaternion.copy(this.menu.quaternion); const x = h.uv.x * 1024, y = (1 - h.uv.y) * 1024, b = this.hot.find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h); if (b?.id !== this.cur) { this.cur = b?.id; this.dwell = 0; }
-    if (!b || this.lock) return null; this.dwell += dt; this.dotM.scale.setScalar(1 + 1.6 * (this.dwell / 1.1)); this.dotM.material.color.set('#c4122f'); if (click || this.dwell > 1.1) { this.dwell = -.6; this.dotM.scale.setScalar(1); return b.id; } return null;
+  pick(o, d) {
+    this.ray.set(o, d); const h = this.ray.intersectObject(this.menu)[0]; if (!h) return null;
+    const x = h.uv.x * 1024, y = (1 - h.uv.y) * 1024; return { h, b: this.hot.find(b => x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) };
+  }
+  outline(b) { this.frame.visible = !!b; if (b) { this.frame.position.set((b.x + b.w / 2) / 1024 * 1.7 - .85, .85 - (b.y + b.h / 2) / 1024 * 1.7, .004); this.frame.scale.set((b.w + 14) / 1024 * 1.7, (b.h + 14) / 1024 * 1.7, 1); } }
+  /** Joystick : passe au bouton voisin dans la direction voulue. */
+  move(dx, dy) {
+    const c = this.hot.find(b => b.id === this.focus); if (!c) { this.focus = this.hot.at(-1)?.id; return; } let best = null, bs = 1e9; const mid = b => [b.x + b.w / 2, b.y + b.h / 2], [cx, cy] = mid(c);
+    for (const b of this.hot) { const [x, y] = mid(b), f = (x - cx) * dx + (y - cy) * dy, l = Math.abs((x - cx) * dy) + Math.abs((y - cy) * dx); if (f < 8 || (dx && l > 30)) continue; const s = f * 3 + l; if (s < bs) { bs = s; best = b; } } if (best) this.focus = best.id;
+  }
+  /** rays : [{o,d,click}] pointeurs des manettes. ok : bouton A/X. eyes : regard actif (1,1 s). Renvoie l'id choisi. */
+  choose(dt, o, d, rays, nav, ok, eyes) {
+    if (!this.menu.visible) return null; this.menu.updateMatrixWorld(); this.lock = Math.max(0, this.lock - dt); let id = null, over = null, any = false;
+    for (const r of rays) { const p = this.pick(r.o, r.d); r.len = p ? p.h.distance : 3; if (!p) { any ||= r.click; continue; } if (p.b && (!over || r.click)) over = p.b; if (r.click) id = p.b?.id || id; }
+    if (nav) this.move(...nav); else if (over && over.id !== this.hov) this.focus = over.id; this.hov = over?.id;
+    if (!id && this.focus && (ok || (any && !over))) id = this.focus;
+    const g = eyes ? this.pick(o, d) : null; this.dotM.visible = !!g;
+    if (g) { this.dotM.position.copy(g.h.point); this.dotM.quaternion.copy(this.menu.quaternion); if (g.b?.id !== this.cur) { this.cur = g.b?.id; this.dwell = 0; } if (g.b && !this.lock) { this.dwell += dt; if (this.dwell > 1.1) { id ||= g.b.id; this.dwell = -.6; } } this.dotM.scale.setScalar(1 + 1.6 * Math.max(0, this.dwell / 1.1)); } else this.dwell = 0;
+    this.outline(this.hot.find(b => b.id === this.focus)); return this.lock ? null : id;
   }
   update(dt, head, yaw, xr) {
     if (this.tl > 0) { this.tl -= dt; if (this.place) { this.toast.visible = true; this.place = false; this.toast.position.set(head.x - Math.sin(yaw) * 4, head.y + .75, head.z - Math.cos(yaw) * 4); } else { const k = 1 - Math.exp(-dt * 3); this.toast.position.x += (head.x - Math.sin(yaw) * 4 - this.toast.position.x) * k; this.toast.position.z += (head.z - Math.cos(yaw) * 4 - this.toast.position.z) * k; } this.toast.rotation.y = Math.atan2(head.x - this.toast.position.x, head.z - this.toast.position.z); this.toast.material.opacity = Math.min(1, this.tl * 3); if (this.tl <= 0) this.toast.visible = false; }
