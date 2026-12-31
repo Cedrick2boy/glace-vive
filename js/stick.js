@@ -104,7 +104,7 @@ export class TwoHands {
     if (this.ref !== ref) this.ref = null;
     if (gap > 0.12) { this.dir.copy(d.divideScalar(gap)); this.gap = gap; } else if (this.ref) this.dir.copy(this.dirL).applyQuaternion(r.q);
     this.topP.copy(a.p);
-    if (capture && this.dir.y < -0.3) this.len = THREE.MathUtils.clamp(a.p.y / -this.dir.y, 0.9, 1.65);
+    if (capture && this.dir.y < -0.3) this.len = THREE.MathUtils.clamp(a.p.y / -this.dir.y, 0.6, 2.4);
     if (!r || !this.ref || capture) {
       frameFromShaft(a.p, this.dir, this.len, out);
       if (r) { this.ref = ref; this.dirL = this.dir.clone().applyQuaternion(r.q.clone().invert()); }

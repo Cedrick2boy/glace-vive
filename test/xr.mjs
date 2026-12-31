@@ -5,7 +5,7 @@ p.on('pageerror', e => { err++; console.log('ERREUR', e.message, e.stack?.split(
 await p.addInitScript(readFileSync(new URL('../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8') + ';window.xrd=new IWER.XRDevice(IWER.metaQuest3);xrd.installRuntime({forceInstall:true});xrd.stereoEnabled=false;');
 await p.goto('http://localhost:8080/'); await p.waitForSelector('body.ready', { timeout: 60000 });
 await p.evaluate(() => { xrd.position.set(0, 1.7, 0); xrd.controllers.right.position.set(.3, 1, -.2); xrd.controllers.left.position.set(-.3, 1, -.2); });
-await p.click('#vr', { timeout: 5000 }); await p.waitForTimeout(2500); console.log('session', await p.evaluate(() => JSON.stringify(__gv.state)), 'menu', await p.evaluate(() => __gv.hud.menu.visible)); await p.screenshot({ path: out + '/xr-menu.png' });
+await p.evaluate(() => { __gv.opt.skate = 'lean'; }); await p.click('#vr', { timeout: 5000 }); await p.waitForTimeout(2500); console.log('session', await p.evaluate(() => JSON.stringify(__gv.state)), 'menu', await p.evaluate(() => __gv.hud.menu.visible)); await p.screenshot({ path: out + '/xr-menu.png' });
 // vrai bâton simulé : manette gauche, talon à 1,12 m
 const r = await p.evaluate(() => new Promise(done => {
   __gv.scene.visible = false; __gv.choose('cal:real'); const c = xrd.controllers.left, L = [.04, -.07, -1.12]; const Q = c.quaternion.constructor; let i = 0;

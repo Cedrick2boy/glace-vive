@@ -27,12 +27,13 @@ export class Game {
     this.o = o; this.lv = LEVELS[o.level]; this.players.length = 0; this.score = [0, 0]; this.aiShots = [0, 0]; this.period = 1; this.clock = (o.minutes || 3) * 60; this.stats = { shots: 0, goals: 0, saves: 0, against: 0, steals: 0, best: 0, tries: 0, wins: 0, passes: 0 }; this.over = false; this.lamp = 0; this.call = 0; this.line = '';
     const hr = { att: 'C', def: 'LD', gar: 'G' }[o.role];
     if (o.mode === 'match') { const R = o.size === 5 ? ['C', 'LW', 'RW', 'LD', 'RD', 'G'] : ['C', 'LW', 'LD', 'G']; for (const t of [0, 1]) for (const r of R) this.mk(t, r, t === 0 && r === hr); }
+    else if (o.mode === 'solo') this.mk(0, 'C', true);
     else if (o.role === 'att') { this.mk(0, 'C', true); this.mk(0, 'LW'); this.mk(1, 'G'); }
     else if (o.role === 'def') { this.mk(0, 'LD', true); this.mk(0, 'G'); this.mk(1, 'C'); this.mk(1, 'LW'); }
     else { this.mk(0, 'G', true); for (const r of ['C', 'LW', 'RW']) this.mk(1, r); }
     this.me = this.players.find(p => p.human) || null; if (this.me) this.me.shoots = o.shoots;
     this.h.roster(this.players);
-    if (o.mode === 'match') this.faceoff(0, 0, '1re période', o.size + ' contre ' + o.size); else this.nextDrill(true);
+    if (o.mode === 'match') this.faceoff(0, 0, '1re période', o.size + ' contre ' + o.size); else if (o.mode === 'solo') this.solo(); else this.nextDrill(true);
   }
 
   // ---------- mises au jeu ----------
@@ -49,6 +50,15 @@ export class Game {
   }
   whistle(title, sub, x, z) { if (this.state !== 'play') return; this.state = 'dead'; this.t = 0; this.next = () => this.faceoff(x, z); this.h.sound('whistle', this.puck.pos, 1); this.h.msg(title, sub, 2.2); if (this.o.mode !== 'match') this.endDrill(false, title); }
   nearDot() { const p = this.puck.pos, z = Math.abs(p.z) > 14 ? Math.sign(p.z) * 21 : Math.abs(p.z) > 3 ? Math.sign(p.z) * 6.1 : 0; return z ? [Math.sign(p.x || 1) * 6.7, z] : [0, 0]; }
+
+  // ---------- solo : seul sur la glace, sans chrono ni sifflet ----------
+  solo() { this.clock = 0; this.back = 0; this.line = 'Buts 0'; this.state = 'play'; this.t = 0; this.spot(this.me, 0, -13); this.bring(); this.h.msg('Solo', 'Gâchette : ramener la rondelle', 3); }
+  /** Dépose une rondelle immobile devant le joueur. */
+  bring() {
+    const p = this.me; if (this.o.mode !== 'solo' || !p) return; this.back = 0; this.lamp = 0; const x = p.pos.x - Math.sin(p.yaw) * 1.5, z = p.pos.z - Math.cos(p.yaw) * 1.5;
+    n.set(x, 0, z); const d = rinkSDF(x, z, q) + .4; if (d > 0) n.addScaledVector(q, -d); this.cage(n, .3); this.resetPuck(n.x, PUCK.h / 2, n.z); this.counted = 0;
+  }
+  soloEvt(e, f) { const s = this.stats, k = this.puck; if (this.back > 0) return; if (e === 'goal') { s.goals++; this.score[0]++; this.line = `Buts ${s.goals}`; this.lamp = f; this.excite = 1; this.h.sound('net', k.pos, 5); this.h.sound('horn'); this.h.msg('But !', k.speed > 7 ? `${Math.round(k.speed * 3.6)} km/h` : '', 1.6); this.back = 2; } else { this.h.msg('Par-dessus la baie vitrée', '', 1.2); this.back = 1; } }
 
   // ---------- entraînements ----------
   nextDrill(first) {
@@ -75,6 +85,7 @@ export class Game {
     this.next = () => this.nextDrill(false);
   }
   drillTick(dt) {
+    if (this.o.mode === 'solo') { if (this.back > 0 && (this.back -= dt) <= 0) this.bring(); return; }
     if (this.state !== 'play') return; const r = this.o.role, k = this.puck, sp = k.vel.length();
     if (r === 'att') { const shot = this.fired; if (this.t > 14) this.endDrill(false, 'Trop tard'); else if (shot && !k.holder && this.fired && (k.pos.z < -27.5 || this.time - this.shotAt > 2)) { this.idle = (this.idle || 0) + dt; if (this.idle > .5) { this.idle = 0; this.endDrill(false, 'Raté'); } } else this.idle = 0; }
     else if (r === 'def') { if (k.pos.z < 5 && this.t > 3.5 || this.t > 16 || (k.last && k.last.team === 0 && !k.holder && k.last !== null && this.t > 1 && k.pos.distanceTo(this.players[2].pos) > 3 && k.pos.distanceTo(this.players[3].pos) > 3 && (this.idle = (this.idle || 0) + dt) > 1)) { this.idle = 0; this.stats.steals++; this.endDrill(false); } }
@@ -83,7 +94,7 @@ export class Game {
 
   // ---------- événements ----------
   evt(e, f) {
-    const k = this.puck;
+    const k = this.puck; if (this.o.mode === 'solo' && (e === 'goal' || e === 'out')) return this.soloEvt(e, f);
     if (e === 'goal') return this.goal(f);
     if (e === 'out') { if (this.state === 'play') { const [x, z] = this.nearDot(); this.whistle('Rondelle hors jeu', '', x, z); } return; }
     if (e === 'net') { if (k.vel.length() > 3) this.h.sound('net', k.pos, 3); return; }
@@ -281,7 +292,7 @@ export class Game {
     p.fly += clamp(fly - p.fly, -2.2 * dt, 6 * dt); const dx = tx - p.pos.x, ddz = tz - p.pos.z, d = Math.hypot(dx, ddz), s = Math.min(slide * (1 - .35 * p.fly), d * 7); p.vel.set(d > .001 ? dx / d * s : 0, 0, d > .001 ? ddz / d * s : 0); p.pos.addScaledVector(p.vel, dt);
     const yw = Math.atan2(-(k.pos.x - p.pos.x), -(k.pos.z - p.pos.z)); let w = yw - (t ? Math.PI : 0); w = clamp(Math.atan2(Math.sin(w), Math.cos(w)), -.9, .9); p.yaw = lerp(p.yaw, (t ? Math.PI : 0) + w, 1 - Math.exp(-dt * 8));
   }
-  speedOut() { const c = Math.max(0, Math.ceil(this.clock)); this.view = { h: this.score[0], a: this.score[1], clock: this.o.mode === 'match' ? `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}` : 'PRATIQUE', period: this.o.mode === 'match' ? (this.period > 3 ? 'PROLONGATION' : `PÉRIODE ${Math.min(3, this.period)}`) : LEVELS[this.o.level].name.toUpperCase() }; }
+  speedOut() { const c = Math.max(0, Math.ceil(this.clock)); this.view = { h: this.score[0], a: this.score[1], clock: this.o.mode === 'match' ? `${Math.floor(c / 60)}:${String(c % 60).padStart(2, '0')}` : this.o.mode === 'solo' ? 'SOLO' : 'PRATIQUE', period: this.o.mode === 'solo' ? '' : this.o.mode === 'match' ? (this.period > 3 ? 'PROLONGATION' : `PÉRIODE ${Math.min(3, this.period)}`) : LEVELS[this.o.level].name.toUpperCase() }; }
   /** Tir en mode écran : même rondelle, même vol, mais la vitesse vient de la charge du clic. */
   screenShot(target, speed) {
     const k = this.puck; if (this.state !== 'play' || k.inNet) return false; if (k.holder) { if (k.holder.team === 0) return false; this.strip(k.holder, this.me); }
