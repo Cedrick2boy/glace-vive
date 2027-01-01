@@ -52,7 +52,7 @@ export class Game {
   nearDot() { const p = this.puck.pos, z = Math.abs(p.z) > 14 ? Math.sign(p.z) * 21 : Math.abs(p.z) > 3 ? Math.sign(p.z) * 6.1 : 0; return z ? [Math.sign(p.x || 1) * 6.7, z] : [0, 0]; }
 
   // ---------- solo : seul sur la glace, sans chrono ni sifflet ----------
-  solo() { this.clock = 0; this.back = 0; this.line = 'Buts 0'; this.state = 'play'; this.t = 0; this.spot(this.me, 0, -13); this.bring(); this.h.msg('Solo', 'Gâchette : ramener la rondelle', 3); }
+  solo() { this.clock = 0; this.back = 0; this.line = 'Buts 0'; this.state = 'play'; this.t = 0; this.spot(this.me, 0, -13); this.bring(); this.h.msg('Solo', 'Gâchette droite : ramener la rondelle', 3); }
   /** Dépose une rondelle immobile devant le joueur. */
   bring() {
     const p = this.me; if (this.o.mode !== 'solo' || !p) return; this.back = 0; this.lamp = 0; const x = p.pos.x - Math.sin(p.yaw) * 1.5, z = p.pos.z - Math.cos(p.yaw) * 1.5;

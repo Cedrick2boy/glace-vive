@@ -32,6 +32,7 @@ export class Sound {
       case 'net': this.burst(pos, 2600, .7, .15, .3); break;
       case 'whistle': this.tone(pos, [2820, 2875, 2950], .55, .13, 'square', .01); break;
       case 'horn': this.tone(null, [138, 174, 207, 276], 2.4, .13, 'sawtooth', .05); break;
+      case 'stop': { const d = .2 + k * .06; this.burst(pos, 2400, .6, d, .5 + k * .16); this.burst(pos, 5200, .7, d * 1.3, .25 + k * .08); break; }
       case 'stride': this.burst(pos, 3000 + Math.random() * 900, .8, .2, .1 + k * .05); break;
     }
   }
