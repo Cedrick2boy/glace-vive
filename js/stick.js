@@ -86,34 +86,46 @@ export function frameFromShaft(top, dir, length, out) {
   return out.makeBasis(x, UP, z).setPosition(heel);
 }
 
+const DUO = 'glace-vive-deux-mains-v1', DIRS = ['left', 'right'];
 /**
  * Bâton tenu à deux mains (deux manettes, ou une manette et une main suivie).
- * La ligne entre les mains donne le manche ; la rotation d'une manette donne l'ouverture de la lame.
- * pts : {left?, right?} de {p, q?} dans le repère de la salle. capture : le joueur est en position de jeu.
+ * Le bâton est rigide : longueur et angle manche-lame sont fixés par un réglage, puis ne changent plus.
+ * La ligne entre les mains oriente le manche ; la rotation d'une manette ouvre ou ferme la lame.
+ * pts : {left?, right?} de {p, q?}, glace à y = 0. capture : le joueur tient sa position de jeu.
  */
 export class TwoHands {
-  constructor() { this.top = null; this.ref = null; this.len = 1.25; this.gap = 0.5; this.dir = new THREE.Vector3(0, -0.8, -0.6); this.topP = V(); }
-  update(pts, capture, out) {
-    const L = pts.left, R = pts.right;
-    if (!L || !R) { // une main perdue de vue : l'autre manette garde le bâton en place
-      const r = this.ref && pts[this.ref]; if (!r?.q) return false;
-      out.compose(r.p, r.q, ONE).multiply(this.m); this.topP.copy(this.topL).applyQuaternion(r.q).add(r.p); return true;
+  constructor(saved = null) {
+    this.reset(); if (!saved) return;
+    try { if (!DIRS.includes(saved.top) || ![saved.topY, saved.slope, ...saved.dirB, ...saved.dirL, ...saved.roll].every(Number.isFinite)) return; Object.assign(this, { top: saved.top, ref: saved.ref, topY: saved.topY, slope: saved.slope, dirB: V().fromArray(saved.dirB), dirL: V().fromArray(saved.dirL), roll: new THREE.Quaternion().fromArray(saved.roll), ready: true }); } catch { /* réglage illisible */ }
+  }
+  static load() { try { return JSON.parse(localStorage.getItem(DUO)); } catch { return null; } }
+  save() { try { localStorage.setItem(DUO, JSON.stringify({ top: this.top, ref: this.ref, topY: this.topY, slope: this.slope, dirB: this.dirB.toArray(), dirL: this.dirL.toArray(), roll: this.roll.toArray() })); } catch { /* stockage absent */ } }
+  reset() { this.ready = false; this.top = this.ref = null; this.topY = 1; this.slope = 0.75; this.gap = 0.47; this.topP = V(); this.q = null; this.lost = null; }
+  /** lift : hauteur ajoutée au joueur ; seule elle allonge le bâton après le réglage. */
+  length(lift) { return THREE.MathUtils.clamp((this.topY + lift) / this.slope, 0.6, 2.4); }
+  update(pts, capture, out, dt = 1 / 72, lift = 0) {
+    const both = pts.left && pts.right;
+    if (both && (capture || !this.top) && (!this.top || Math.abs(pts.left.p.y - pts.right.p.y) > 0.05)) this.top = pts.left.p.y > pts.right.p.y ? 'left' : 'right';
+    const a = pts[this.top], b = pts[this.top === 'left' ? 'right' : 'left']; let goal, pos;
+    if (both) {
+      const dir = V().subVectors(b.p, a.p), gap = dir.length(); dir.divideScalar(gap || 1); pos = a.p; if (gap > 0.12) this.gap = gap;
+      if (capture || !this.ready) { // lame à plat dans le prolongement du manche
+        if (gap < 0.12) return false; const ref = a.q ? this.top : b.q ? (this.top === 'left' ? 'right' : 'left') : null, r = pts[ref];
+        frameFromShaft(a.p, dir, 1, out); goal = new THREE.Quaternion().setFromRotationMatrix(out); const inv = goal.clone().invert();
+        this.ref = ref; this.topY = Math.max(0.3, a.p.y - lift); this.slope = THREE.MathUtils.clamp(-dir.y, 0.4, 1); this.dirB = dir.clone().applyQuaternion(inv); this.dirL = r ? dir.clone().applyQuaternion(r.q.clone().invert()) : dir.clone(); this.roll = r ? r.q.clone().invert().multiply(goal) : goal.clone(); this.ready = capture; this.q = null;
+      } else if (this.ref && pts[this.ref].q) { const r = pts[this.ref], d0 = this.dirL.clone().applyQuaternion(r.q); goal = new THREE.Quaternion().setFromUnitVectors(d0, gap > 0.12 ? dir : d0).multiply(r.q).multiply(this.roll); }
+      else { frameFromShaft(a.p, dir, 1, out); goal = new THREE.Quaternion().setFromRotationMatrix(out); goal.premultiply(new THREE.Quaternion().setFromUnitVectors(this.dirB.clone().applyQuaternion(goal), dir)); }
+    } else { // une main perdue de vue : l'autre manette porte le bâton, sans saut
+      const w = DIRS.find(w => pts[w]?.q), l = w && this.lost?.[w]; if (!this.ready || !l) return false;
+      goal = pts[w].q.clone().multiply(l.q); pos = l.p.clone().applyQuaternion(pts[w].q).add(pts[w].p);
     }
-    if (!this.top || (capture && Math.abs(L.p.y - R.p.y) > 0.05)) { const top = L.p.y > R.p.y ? 'left' : 'right'; if (top !== this.top) { this.top = top; this.ref = null; } }
-    const a = pts[this.top], b = pts[this.top === 'left' ? 'right' : 'left'], d = V().subVectors(b.p, a.p), gap = d.length(), ref = a.q ? this.top : b.q ? (this.top === 'left' ? 'right' : 'left') : null, r = pts[ref];
-    if (this.ref !== ref) this.ref = null;
-    if (gap > 0.12) { this.dir.copy(d.divideScalar(gap)); this.gap = gap; } else if (this.ref) this.dir.copy(this.dirL).applyQuaternion(r.q);
-    this.topP.copy(a.p);
-    if (capture && this.dir.y < -0.3) this.len = THREE.MathUtils.clamp(a.p.y / -this.dir.y, 0.6, 2.4);
-    if (!r || !this.ref || capture) {
-      frameFromShaft(a.p, this.dir, this.len, out);
-      if (r) { this.ref = ref; this.dirL = this.dir.clone().applyQuaternion(r.q.clone().invert()); }
-    } else {
-      const q = new THREE.Quaternion().setFromUnitVectors(this.dirL.clone().applyQuaternion(r.q), this.dir).multiply(r.q).multiply(this.roll);
-      out.compose(a.p.clone().addScaledVector(this.dir, this.len), q, ONE);
+    // filtre adaptatif : immobile quand les mains le sont, sans retard sur un geste vif
+    if (!this.q) { this.q = goal.clone(); this.topP.copy(pos); }
+    else {
+      const k = (v, lo, gain) => 1 - Math.exp(-dt * 2 * Math.PI * (lo + gain * v)), w = this.q.angleTo(goal); this.q.slerp(goal, k(w / dt, 1.2, 9)); this.topP.lerp(pos, k(this.topP.distanceTo(pos) / dt, 2, 60));
     }
-    if (r) { const i = new THREE.Matrix4().compose(r.p, r.q, ONE).invert(); this.m = i.clone().multiply(out); this.topL = a.p.clone().applyMatrix4(i); if (capture || !this.roll || this.rollRef !== ref) { this.roll = new THREE.Quaternion().setFromRotationMatrix(this.m); this.rollRef = ref; } }
-    return true;
+    if (both) { this.lost = {}; for (const w of DIRS) if (pts[w].q) { const i = pts[w].q.clone().invert(); this.lost[w] = { q: i.clone().multiply(this.q), p: this.topP.clone().sub(pts[w].p).applyQuaternion(i) }; } }
+    out.compose(this.dirB.clone().applyQuaternion(this.q).multiplyScalar(this.length(lift)).add(this.topP), this.q, ONE); return true;
   }
 }
 const ONE = new THREE.Vector3(1, 1, 1);

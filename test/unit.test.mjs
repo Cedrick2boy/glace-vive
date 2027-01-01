@@ -69,12 +69,25 @@ test('but valide, tir à côté refusé, bandes étanches, aucune valeur invalid
   const p = makePuck(); p.vel.set(31, 4, 27); layFlat(p, 80); for (let i = 0; i < 12000; i++) { stepPuck(p, 1 / 1200); assert.ok(rinkSDF(p.pos.x, p.pos.z) <= 0.01); assert.ok(Number.isFinite(spinOf(p).length())); }
 });
 
-test('deux manettes : la main du bas dirige la lame, la torsion l’ouvre, une perte de suivi ne casse rien', () => {
-  const T = new TwoHands(), M = new THREE.Matrix4(), q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.7, .2, .4)), top = new THREE.Vector3(-.1, 1.05, -.2), low = new THREE.Vector3(.15, .72, -.5), pos = () => new THREE.Vector3().setFromMatrixPosition(M), up = () => new THREE.Vector3(0, 1, 0).transformDirection(M);
-  assert.ok(T.update({ left: { p: top, q }, right: { p: low, q } }, true, M)); assert.equal(T.top, 'left'); assert.ok(Math.abs(pos().y) < .001); assert.ok(up().y > .999); const x0 = pos();
-  T.update({ left: { p: top, q }, right: { p: low, q } }, false, M); assert.ok(pos().distanceTo(x0) < 1e-6); assert.ok(up().y > .999);
-  T.update({ left: { p: top, q }, right: { p: low.clone().add(new THREE.Vector3(.15, 0, 0)), q } }, false, M); assert.ok(pos().x > x0.x + .2, 'la main du bas déplace la lame');
-  const d = low.clone().sub(top).normalize(), tw = new THREE.Quaternion().setFromAxisAngle(d, .5).multiply(q); T.update({ left: { p: top, q: tw }, right: { p: low, q } }, false, M); assert.ok(pos().distanceTo(x0) < 1e-6); assert.ok(up().y < .97, 'lame ouverte');
-  T.update({ left: { p: top, q }, right: { p: low, q } }, false, M); assert.ok(T.update({ left: { p: top, q } }, false, M)); assert.ok(pos().distanceTo(x0) < 1e-6);
-  const H = new TwoHands(); assert.ok(H.update({ left: { p: top, q }, right: { p: low } }, true, M)); assert.ok(pos().distanceTo(x0) < 1e-6);
+const duoPose = () => ({ q: new THREE.Quaternion().setFromEuler(new THREE.Euler(-.7, .2, .4)), top: new THREE.Vector3(-.1, 1.05, -.2), low: new THREE.Vector3(.15, .72, -.5) });
+const settle = (T, pts, M, n = 90, lift = 0) => { for (let i = 0; i < n; i++) assert.ok(T.update(pts, false, M, 1 / 72, lift)); return new THREE.Vector3().setFromMatrixPosition(M); };
+test('deux manettes : la main du bas dirige, la torsion ouvre, une perte de suivi ne casse rien', () => {
+  const T = new TwoHands(), M = new THREE.Matrix4(), { q, top, low } = duoPose(), up = () => new THREE.Vector3(0, 1, 0).transformDirection(M).y, P = (l = low, qt = q) => ({ left: { p: top, q: qt }, right: { p: l, q } });
+  T.update(P(), true, M); assert.equal(T.top, 'left'); const x0 = settle(T, P(), M); assert.ok(Math.abs(x0.y) < .001); assert.ok(up() > .999);
+  assert.ok(settle(T, P(low.clone().add(new THREE.Vector3(.15, 0, 0))), M).x > x0.x + .2);
+  const d = low.clone().sub(top).normalize(); assert.ok(settle(T, P(low, new THREE.Quaternion().setFromAxisAngle(d, .5).multiply(q)), M).distanceTo(x0) < .002); assert.ok(up() < .97);
+  settle(T, P(), M); for (const w of ['left', 'right']) assert.ok(settle(T, { [w]: P()[w] }, M, 5).distanceTo(x0) < .01, w);
+});
+test('bâton rigide : longueur et angle manche-lame constants, réglage conservé', () => {
+  const T = new TwoHands(), M = new THREE.Matrix4(), { q, top, low } = duoPose(); T.update({ left: { p: top, q }, right: { p: low, q } }, true, M);
+  const shape = () => T.topP.clone().applyMatrix4(M.clone().invert()), s0 = shape(); assert.ok(s0.length() > 1.2);
+  for (let i = 0; i < 400; i++) { const r = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.sin(i / 20), Math.cos(i / 31) * 2, Math.sin(i / 17))), t = top.clone().add(new THREE.Vector3(Math.sin(i / 9) * .3, Math.cos(i / 11) * .3, 0)), g = .3 + .25 * Math.sin(i / 7); T.update({ left: { p: t, q: r.clone().multiply(q) }, right: { p: low.clone().sub(top).setLength(g).applyQuaternion(r).add(t), q } }, false, M); assert.ok(shape().distanceTo(s0) < 1e-6, `image ${i}`); }
+  const U = new TwoHands({ top: T.top, ref: T.ref, topY: T.topY, slope: T.slope, dirB: T.dirB.toArray(), dirL: T.dirL.toArray(), roll: T.roll.toArray() }); assert.ok(U.ready); U.update({ left: { p: top, q }, right: { p: low, q } }, false, M); assert.ok(shape().length() > 0 && Math.abs(M.elements[13]) < .001);
+});
+test('mains immobiles : le bout du bâton ne tremble pas ; geste vif : il suit', () => {
+  const T = new TwoHands(), M = new THREE.Matrix4(), { q, top, low } = duoPose(), j = p => p.clone().add(new THREE.Vector3(rnd(), rnd(), rnd()).multiplyScalar(.002)); T.update({ left: { p: top, q }, right: { p: low, q } }, true, M); settle(T, { left: { p: top, q }, right: { p: low, q } }, M);
+  const c = new THREE.Vector3().setFromMatrixPosition(M); let brut = 0, net = 0; const len = T.length(0);
+  for (let i = 0; i < 300; i++) { const a = j(top), b = j(low); T.update({ left: { p: a, q }, right: { p: b, q } }, false, M); net = Math.max(net, new THREE.Vector3().setFromMatrixPosition(M).distanceTo(c)); brut = Math.max(brut, b.clone().sub(a).setLength(len).add(a).distanceTo(c)); }
+  console.log(`tremblement max : ${(brut * 1000).toFixed(1)} mm brut, ${(net * 1000).toFixed(1)} mm filtré`); assert.ok(net < brut * .6);
+  let lag = 0; for (let i = 0; i < 30; i++) { const r = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i / 72 * 8), b = low.clone().sub(top).applyQuaternion(r).add(top); T.update({ left: { p: top, q: r.clone().multiply(q) }, right: { p: b, q } }, false, M); lag = Math.max(lag, T.q.angleTo(r.clone().multiply(q).multiply(T.roll))); } console.log(`retard sur un tir : ${(lag / 8 * 1000).toFixed(1)} ms`); assert.ok(lag / 8 < .006);
 });
