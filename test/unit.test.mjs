@@ -107,3 +107,10 @@ test('un bot ne capte la rondelle que palette dessus, après un instant, et jama
   let clean = 0; for (let i = 0; i < 400; i++) clean += tries(40, .1, 16); assert.ok(clean > 20 && clean < 240, `rondelle vive captée ${clean} fois sur 400`);
   put(.1); k.last = g.me; g.me.blade.copy(k.pos); for (let i = 0; i < 400; i++) g.pickup(b); assert.equal(k.holder, null);
 });
+
+test('rondelle jamais attachée à la palette : elle glisse entre les touches, et le joueur peut la prendre', async () => {
+  const { Game } = await import('../js/game.js'), g = new Game({ roster() {}, sound() {}, haptic() {}, msg() {}, place() {}, over() {} }), dt = 1 / 72; g.start({ role: null, mode: 'match', level: 'junior', size: 3, minutes: 3, shoots: 1, net: 1 }); g.state = 'play'; g.contest = 0; const k = g.puck, b = g.players.find(p => p.team === 1 && !p.goalie);
+  for (const p of g.players) if (p !== b) p.pos.set(12, 0, -20); k.pos.copy(b.blade).setY(.0127); k.vel.set(0, 0, 0); k.holder = b; b.beat = 0; let touches = 0, free = 0, far = 0, n = 0; const v = k.vel.clone();
+  for (let i = 0; i < 72 * 3 && k.holder === b; i++) { v.copy(k.vel); g.dt = dt; g.time = (i + 1) * dt; g.move(b, b.pos.x, 20, dt, 5); g.dribble(b, dt); v.distanceTo(k.vel) > .2 ? touches++ : free++; g.physics(dt, null); far = Math.max(far, Math.hypot(k.pos.x - b.blade.x, k.pos.z - b.blade.z)); n++; }
+  assert.ok(n > 150, `gardée ${n} images`); assert.ok(touches >= 4 && free > touches * 5, `${touches} touches, ${free} images libres`); assert.ok(far > .08 && far < .7, `écart max ${far}`);
+});
