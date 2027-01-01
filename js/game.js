@@ -107,7 +107,7 @@ export class Game {
     this.h.sound('net', k.pos, 5); this.score[team]++; const mine = team === 0 && this.me && !this.me.goalie && (k.last === this.me || (by === this.me && k.last?.team !== 0)); if (mine) s.goals++; if (team === 1) s.against++;
     this.excite = team === 0 ? 1 : .35; if (team === 0) this.h.sound('horn');
     if (this.o.mode !== 'match') return this.endDrill(true);
-    this.state = 'dead'; this.t = 0; this.wait = 4; this.h.msg(team === 0 ? 'But des Carcajous !' : 'But des Harfangs', mine ? `Ton but, ${Math.round((k.speed || 0) * 3.6)} km/h` : by && by.team === team ? 'Marqué par le ' + ({ C: 'centre', LW: 'ailier gauche', RW: 'ailier droit', LD: 'défenseur', RD: 'défenseur' }[by.role] || 'gardien') : '', 3.4);
+    this.state = 'dead'; this.t = 0; this.wait = 4; this.h.msg(team === 0 ? 'But des Carcajous !' : 'But des Bruyants', mine ? `Ton but, ${Math.round((k.speed || 0) * 3.6)} km/h` : by && by.team === team ? 'Marqué par le ' + ({ C: 'centre', LW: 'ailier gauche', RW: 'ailier droit', LD: 'défenseur', RD: 'défenseur' }[by.role] || 'gardien') : '', 3.4);
     this.next = () => this.period > 3 ? this.finish() : this.faceoff(0, 0, 'Mise au jeu', `${this.score[0]} à ${this.score[1]}`);
   }
   finish() { this.over = true; this.state = 'over'; const [a, b] = this.score; this.h.msg(a > b ? 'Victoire !' : a < b ? 'Défaite' : 'Match nul', `${a} à ${b}`, 6); this.h.sound('horn'); this.h.over(); }
@@ -151,7 +151,7 @@ export class Game {
     n.setFromMatrixPosition(m).sub(q2.setFromMatrixPosition(m0)).divideScalar(h); if (n.length() > 3.2) return; n.y = 0; const a = 1 - Math.exp(-h * 9); k.vel.x += (n.x - k.vel.x) * a; k.vel.z += (n.z - k.vel.z) * a;
   }
   hits(add) {
-    const k = this.puck; if (this.bars) for (const [A, B, r] of this.bars) add(A, B, r, .25, .3, null, NOBODY);
+    const k = this.puck; if (this.bars) for (const [A, B, r] of this.bars) add(A, B, r, .25, .3, null, NOBODY); if (this.props) for (const [A, B, r, w] of this.props) add(A, B, r, .5, .3, w, NOBODY); // objets du mode bizarre
     for (const p of this.players) {
       if (p === k.holder || (p.cool > 0 && !p.human && !p.goalie)) continue; if (Math.abs(k.pos.x - p.pos.x) > 1.4 || Math.abs(k.pos.z - p.pos.z) > 1.4) continue;
       for (const [c, r] of p.goalie ? GCAP : p.human ? HCAP : SCAP) add(p.caps[c].A, p.caps[c].B, r, p.goalie ? .14 : .22, .35, p.vel, HIT[this.players.indexOf(p)][c]);
@@ -177,12 +177,12 @@ export class Game {
     if (this.clock <= 0) { this.clock = 0; this.period++; this.h.sound('horn'); if (this.period > 3 && (this.score[0] !== this.score[1] || this.period > 4)) return this.finish(); this.clock = this.period > 3 ? 180 : (this.o.minutes || 3) * 60; this.state = 'dead'; this.t = 0; const pr = this.period; this.h.msg('Fin de la période', '', 2); this.next = () => this.faceoff(0, 0, pr > 3 ? 'Prolongation' : `${pr}e période`, pr > 3 ? 'Le prochain but gagne' : ''); return; }
     const z = k.pos.z, pz = this.pz ?? z; this.pz = z;
     // hors-jeu
-    for (const t of [0, 1]) if (U(t, pz) <= RINK.blue + .3 && U(t, z) > RINK.blue + .3) { const l = k.holder || k.last; if (l && l.team === t) { const off = this.players.find(p => p.team === t && p !== l && !p.goalie && U(t, p.pos.z) > RINK.blue + .7); if (off) return this.whistle('Hors-jeu', off.human ? 'Attends que la rondelle entre avant toi' : '', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, 6.1)); } }
+    for (const t of [0, 1]) if (U(t, pz) <= RINK.blue + .3 && U(t, z) > RINK.blue + .3) { const l = k.holder || k.last; if (l && l.team === t) { const off = this.players.find(p => p.team === t && p !== l && !p.goalie && U(t, p.pos.z) > RINK.blue + .7); if (off && !this.o.weird) return this.whistle('Hors-jeu', off.human ? 'Attends que la rondelle entre avant toi' : '', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, 6.1)); } }
     // dégagement refusé
-    if (Math.abs(z) > RINK.goal && Math.abs(pz) <= RINK.goal && !k.holder && !k.inNet && k.last && k.dump != null) {
+    if (!this.o.weird && Math.abs(z) > RINK.goal && Math.abs(pz) <= RINK.goal && !k.holder && !k.inNet && k.last && k.dump != null) {
       const t = k.last.team; if (U(t, z) > 0 && U(t, k.dump) < 0) {
         if (!this.firstToPuck(t)) return this.whistle('Dégagement refusé', k.last.human ? 'Tu as lancé avant la ligne rouge' : 'Lancé avant la ligne rouge', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, -21));
-        k.dump = null; this.h.msg('Dégagement annulé', t ? 'Les Harfangs arrivent les premiers' : 'Ton équipe arrive la première', 1.4);
+        k.dump = null; this.h.msg('Dégagement annulé', t ? 'Les Bruyants arrivent les premiers' : 'Ton équipe arrive la première', 1.4);
       }
     }
     // rondelle gelée par un gardien
@@ -216,6 +216,9 @@ export class Game {
     if (this.state === 'faceoff') { p.vel.set(0, 0, 0); this.stickTo(p, p.shoots * .3, -.95, dt); return; }
     if (this.state === 'dead') { this.move(p, p.pos.x + p.vel.x * .3, p.pos.z + p.vel.z * .3, dt, 2); this.stickTo(p, p.shoots * .45, -1.05, dt); return; }
     if (this.o.mode === 'drill' && this.o.role !== 'def') return this.drillAI(p, dt);
+    // mode bizarre : danse sur place, ou flânerie pendant la banane
+    if (p.dance > 0) { p.vel.multiplyScalar(Math.exp(-dt * 3)); p.pos.addScaledVector(p.vel, dt); p.yaw += dt * 4.5 * (p.sk > 1 ? 1 : -1); this.stickTo(p, p.shoots * .45, -1.05, dt); return; }
+    if (p.eat > 0 && k.holder !== p) { this.move(p, p.pos.x + Math.sin(p.wob) * 2, p.pos.z + Math.cos(p.wob * .7) * 2, dt, 1.3, k.pos); this.stickTo(p, p.shoots * .3, -.95, dt); return; }
     if (k.holder === p) { this.poss = t; return this.carrier(p, dt); }
     // course vers une rondelle libre
     const eta = o => { const d = Math.hypot(k.pos.x - o.pos.x, k.pos.z - o.pos.z), tt = Math.min(1.4, d / 8); return Math.hypot(k.pos.x + k.vel.x * tt - o.pos.x, k.pos.z + k.vel.z * tt - o.pos.z) * (o.human ? .8 : 1); };

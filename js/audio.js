@@ -15,6 +15,8 @@ export class Sound {
   at(pos) { const c = this.ctx; if (!pos) return this.out; const p = c.createPanner(); p.panningModel = 'HRTF'; p.distanceModel = 'inverse'; p.refDistance = 2; p.rolloffFactor = .7; if (p.positionX) { p.positionX.value = pos.x; p.positionY.value = pos.y; p.positionZ.value = pos.z; } else p.setPosition(pos.x, pos.y, pos.z); p.connect(this.out); p.connect(this.rev); return p; }
   burst(pos, freq, q, dur, vol, type = 'bandpass') { const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); s.buffer = this.noise; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur); s.connect(f).connect(g).connect(this.at(pos)); s.start(t, Math.random() * 2, dur + .05); }
   tone(pos, freqs, dur, vol, type = 'sine', attack = .001) { const c = this.ctx, t = c.currentTime, g = c.createGain(); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.setValueAtTime(vol, t + Math.max(attack, type === 'sine' ? attack : dur * .7)); g.gain.exponentialRampToValueAtTime(.0001, t + dur); g.connect(this.at(pos)); for (const f of freqs) { const o = c.createOscillator(); o.type = type; o.frequency.value = f; o.connect(g); o.start(t); o.stop(t + dur + .05); } }
+  /** Son qui glisse d'une hauteur à l'autre ; lp : filtre nasillard (Hz), late : retard (s). */
+  glide(pos, a, b, dur, vol, type = 'sine', lp = 0, late = 0) { const c = this.ctx, t = c.currentTime + late, o = c.createOscillator(), g = c.createGain(); o.type = type; o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + dur); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + dur); let e = o; if (lp) { e = c.createBiquadFilter(); e.type = 'bandpass'; e.frequency.value = lp; e.Q.value = 2.5; o.connect(e); } e.connect(g).connect(this.at(pos)); o.start(t); o.stop(t + dur + .03); }
   play(name, pos, k = 1) {
     if (!this.ctx || this.ctx.state !== 'running') return;
     const now = this.ctx.currentTime; this.last ??= {}; if (now - (this.last[name] ?? -1) < .05) return; this.last[name] = now;
@@ -32,6 +34,12 @@ export class Sound {
       case 'net': this.burst(pos, 2600, .7, .15, .3); break;
       case 'whistle': this.tone(pos, [2820, 2875, 2950], .55, .13, 'square', .01); break;
       case 'horn': this.tone(null, [138, 174, 207, 276], 2.4, .13, 'sawtooth', .05); break;
+      case 'quack': this.glide(pos, 520, 330, .16, .3, 'sawtooth', 1100); this.glide(pos, 560, 300, .2, .22, 'sawtooth', 1300, .2); break;
+      case 'munch': this.burst(pos, 700, 1.4, .07, .9); this.burst(pos, 1500, 1.2, .05, .5); break;
+      case 'slip': this.glide(pos, 420, 1900, .5, .18, 'sine'); this.glide(pos, 1900, 260, .45, .16, 'sine', 0, .5); break;
+      case 'boing': this.glide(pos, 150, 420, .28, .25 * k, 'triangle'); break;
+      case 'hic': this.glide(pos, 380, 900, .09, .3, 'triangle'); break;
+      case 'note': this.tone(null, [k, k * 2.003], .17, .035, 'square', .005); if (this.last.pulse = !this.last.pulse) this.burst(null, 90, .8, .12, .5, 'lowpass'); break;
       case 'stop': { const d = .2 + k * .06; this.burst(pos, 2400, .6, d, .5 + k * .16); this.burst(pos, 5200, .7, d * 1.3, .25 + k * .08); break; }
       case 'stride': this.burst(pos, 3000 + Math.random() * 900, .8, .2, .1 + k * .05); break;
     }

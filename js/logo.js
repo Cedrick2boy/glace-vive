@@ -24,3 +24,19 @@ export function drawLogo(g) {
   g.fillStyle = '#7cc6ee'; for (const [x, y] of [[-.02, -.3], [.3, -.14]]) { g.beginPath(); g.ellipse(x, y, .025, .045, .4, 0, 7); g.fill(); }
   g.restore();
 }
+
+/** Écusson des Bruyants : parodie. Une roue dont les rayons sont des bananes, et un gros B qui est un ours la bouche pleine. */
+export function drawBear(g) {
+  const K = '#121315', Y = '#f5b51b', W = '#f7f5ec', BR = '#8a5426', BL = '#d9a566'; g.save(); g.lineJoin = g.lineCap = 'round';
+  const circ = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }, el = (x, y, a, b, c, r = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, r, 0, 7); g.fill(); };
+  const nana = (x, y, a, s) => { g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s); for (const [o, c] of [[.05, K], [0, '#ffd83a']]) { g.fillStyle = g.strokeStyle = c; g.lineWidth = o * 2 + .001; g.beginPath(); g.moveTo(-.3, -.1); g.quadraticCurveTo(0, .2, .3, -.1); g.quadraticCurveTo(0, .02, -.3, -.1); g.fill(); if (o) g.stroke(); } g.fillStyle = '#5c4210'; g.fillRect(.27, -.15, .06, .07); g.restore(); };
+  circ(0, 0, .98, W); circ(0, 0, .93, K); circ(0, 0, .86, Y); circ(0, 0, .73, K);
+  for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2 + .39; nana(Math.cos(a) * .62, Math.sin(a) * .62, a + .1, .62); }
+  // le B : deux ventres, oreilles sur le dessus
+  for (const [o, c] of [[.1, K], [.055, W], [0, BR]]) { circ(-.3, -.56, .13 + o, c); circ(.14, -.6, .13 + o, c); g.fillStyle = g.strokeStyle = c; g.lineWidth = o * 2 + .001; g.beginPath(); g.moveTo(-.42, -.5); g.lineTo(.06, -.5); g.bezierCurveTo(.5, -.5, .5, .02, .18, .04); g.bezierCurveTo(.64, .08, .6, .62, .1, .62); g.lineTo(-.42, .62); g.closePath(); g.fill(); if (o) g.stroke(); }
+  circ(-.3, -.57, .065, BL); circ(.14, -.61, .065, BL); el(.08, .34, .24, .17, Y); el(.08, .34, .17, .11, BR);
+  // museau, yeux, sourcils, joues pleines
+  el(.1, -.17, .24, .15, BL); el(.14, -.27, .08, .055, K); g.strokeStyle = K; g.lineWidth = .035; g.beginPath(); g.arc(.1, -.18, .12, .3, 2.7); g.stroke();
+  for (const x of [-.14, .2]) { circ(x, -.36, .075, W); circ(x + .025, -.35, .038, K); } g.lineWidth = .05; g.beginPath(); g.moveTo(-.24, -.47); g.lineTo(-.06, -.42); g.moveTo(.13, -.42); g.lineTo(.3, -.48); g.stroke();
+  nana(.33, -.06, -.5, .75); circ(.2, .03, .085, K); circ(.2, .03, .06, BR); g.restore();
+}

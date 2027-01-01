@@ -97,7 +97,7 @@ function wall(pts, y0, y1, uRep) {
 
 function boardsTexture() {
   const W = 4096, H = 512, [c, g] = canvas(W, H); g.fillStyle = grad(g, 0, 0, 0, H, [0, '#ffffff'], [.08, '#f5f8fa'], [.7, '#e4eaee'], [1, '#c8d2d9']); g.fillRect(0, 0, W, H);
-  const ads = [['CARCAJOUS', '#d21634', '#8f0a20', '#fff'], ['Poutine du Rang 4', '#ffffff', '#e9dfd2', '#3a2414'], ['GLACE VIVE', '#1b3358', '#0a1628', '#fff'], ['Aiguisage Tremblay', '#ffdc45', '#eeb70c', '#111'], ['Boréal Radio', '#1560c4', '#07377c', '#fff'], ['Garage du Nord', '#ffffff', '#e3e7ea', RED], ['Café La Mise au jeu', '#26735f', '#124034', '#fff'], ['HARFANGS', '#ffffff', '#d5e8f3', '#12233f']];
+  const ads = [['CARCAJOUS', '#d21634', '#8f0a20', '#fff'], ['Poutine du Rang 4', '#ffffff', '#e9dfd2', '#3a2414'], ['GLACE VIVE', '#1b3358', '#0a1628', '#fff'], ['Aiguisage Tremblay', '#ffdc45', '#eeb70c', '#111'], ['Boréal Radio', '#1560c4', '#07377c', '#fff'], ['Garage du Nord', '#ffffff', '#e3e7ea', RED], ['Café La Mise au jeu', '#26735f', '#124034', '#fff'], ['BRUYANTS', '#2b2c30', '#0c0d0f', '#f5b51b']];
   ads.forEach(([s, a, b, fg], i) => {
     const x = i * 512; g.fillStyle = grad(g, x, 50, x + 120, 390, [0, a], [1, b]); g.beginPath(); g.roundRect(x + 16, 50, 480, 340, 10); g.fill(); g.strokeStyle = 'rgba(0,0,0,.16)'; g.lineWidth = 3; g.stroke();
     g.save(); g.clip(); g.fillStyle = 'rgba(255,255,255,.07)'; g.beginPath(); g.moveTo(x + 330, 50); g.lineTo(x + 430, 50); g.lineTo(x + 300, 390); g.lineTo(x + 200, 390); g.fill(); g.restore();
@@ -268,9 +268,9 @@ export class Rink {
   score(home, away, clock, period, line) {
     const key = [home, away, clock, period, line].join('|'); if (key === this.key) return; this.key = key;
     const g = this.bg; g.fillStyle = '#080c12'; g.fillRect(0, 0, 1024, 512);
-    g.fillStyle = grad(g, 0, 0, 0, 380, [0, '#e0203e'], [1, '#7d0a1c']); g.fillRect(0, 0, 340, 380); g.fillStyle = grad(g, 0, 0, 0, 380, [0, '#2c5ba3'], [1, '#10264a']); g.fillRect(684, 0, 340, 380);
+    g.fillStyle = grad(g, 0, 0, 0, 380, [0, '#e0203e'], [1, '#7d0a1c']); g.fillRect(0, 0, 340, 380); g.fillStyle = grad(g, 0, 0, 0, 380, [0, '#3a3c42'], [1, '#0b0c0e']); g.fillRect(684, 0, 340, 380);
     g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff'; const f = (s, w = 800) => g.font = `${w} ${s}px "Barlow Condensed", Impact, sans-serif`;
-    f(54); g.fillText('CARCAJOUS', 170, 52, 320); g.fillText('HARFANGS', 854, 52, 320); f(260); g.fillText(home, 170, 228); g.fillText(away, 854, 228);
+    f(54); g.fillText('CARCAJOUS', 170, 52, 320); g.fillStyle = '#f5b51b'; g.fillText('BRUYANTS', 854, 52, 320); g.fillStyle = '#fff'; f(260); g.fillText(home, 170, 228); g.fillText(away, 854, 228);
     f(128); g.fillText(clock, 512, 150, 330); f(58, 600); g.fillStyle = '#ffd21f'; g.fillText(period, 512, 268, 320);
     g.fillStyle = '#fff'; f(62, 600); g.fillText(line || '', 512, 448, 980); g.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 0; y < 512; y += 4) g.fillRect(0, y, 1024, 1); this.bt.needsUpdate = true;
   }

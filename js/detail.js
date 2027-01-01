@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './merge.js';
 import { paint, relief, surf, curve, rbox, tint, celled, font, grad } from './gfx.js';
-import { drawLogo } from './logo.js';
+import { drawLogo, drawBear } from './logo.js';
 
 const TAU = Math.PI * 2, sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }, // a > b : transition inversée
   g2 = (x, s) => Math.exp(-((x / s) ** 2));
@@ -205,24 +205,24 @@ const word = (g, s, x, y, n, c, m) => { g.font = font(n); g.textAlign = 'center'
 const padTex = KIT => two(512, 1536, (g, w, h, e) => { const k = KIT[e], A = e ? k.band : k.base, B = e ? k.helmet : k.band, X = a => a * w, Y = a => a * h; g.fillStyle = k.pad; g.fillRect(0, 0, w, h);
   poly(g, B, [0, 0], [X(1), 0], [X(1), Y(.1)], [X(.5), Y(.17)], [0, Y(.1)]); poly(g, A, [0, Y(.12)], [X(.5), Y(.19)], [X(1), Y(.12)], [X(1), Y(.15)], [X(.5), Y(.22)], [0, Y(.15)]); // pointe de cuisse
   for (const s of [0, 1]) { const q = a => X(s ? 1 - a : a); poly(g, B, [q(0), Y(.24)], [q(.17), Y(.3)], [q(.17), Y(.72)], [q(0), Y(.8)]); poly(g, A, [q(.17), Y(.3)], [q(.225), Y(.32)], [q(.225), Y(.7)], [q(.17), Y(.72)]); }
-  poly(g, B, [0, Y(1)], [X(1), Y(1)], [X(1), Y(.9)], [X(.5), Y(.83)], [0, Y(.9)]); poly(g, A, [0, Y(.875)], [X(.5), Y(.805)], [X(1), Y(.875)], [X(1), Y(.845)], [X(.5), Y(.775)], [0, Y(.845)]); word(g, 'GLACE VIVE', X(.5), Y(.305), 78, B, X(.5)); word(g, e ? 'HARFANGS' : 'CARCAJOUS', X(.5), Y(.7), 50, A, X(.46));
+  poly(g, B, [0, Y(1)], [X(1), Y(1)], [X(1), Y(.9)], [X(.5), Y(.83)], [0, Y(.9)]); poly(g, A, [0, Y(.875)], [X(.5), Y(.805)], [X(1), Y(.875)], [X(1), Y(.845)], [X(.5), Y(.775)], [0, Y(.845)]); word(g, 'GLACE VIVE', X(.5), Y(.305), 78, B, X(.5)); word(g, e ? 'BRUYANTS' : 'CARCAJOUS', X(.5), Y(.7), 50, A, X(.46));
   for (let i = 0; i < 9; i++) { g.strokeStyle = `rgba(20,20,26,${.1 + Math.random() * .16})`; g.lineWidth = 5 + Math.random() * 14; g.lineCap = 'round'; const x = Math.random() * w, y = h * (.35 + Math.random() * .6); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 30 - Math.random() * 60, y + 24); g.stroke(); } // traces de rondelles
   g.fillStyle = '#ffffff'; g.fillRect(0, h - 64, 26, 64); });
 const blockTex = KIT => two(256, 512, (g, w, h, e) => { const k = KIT[e], A = e ? k.band : k.base, B = e ? k.helmet : k.band; g.fillStyle = k.pad; g.fillRect(0, 0, w, h); poly(g, B, [0, 0], [w, 0], [w, h * .16], [0, h * .3]); poly(g, A, [0, h * .33], [w, h * .19], [w, h * .24], [0, h * .38]); poly(g, B, [0, h], [w, h], [w, h * .8], [0, h * .9]); word(g, 'GV', w / 2, h * .58, 130, B); g.strokeStyle = 'rgba(20,20,26,.2)'; g.lineWidth = 8; for (let i = 0; i < 5; i++) { const x = Math.random() * w, y = h * Math.random(); g.beginPath(); g.moveTo(x, y); g.lineTo(x + 20, y + 14); g.stroke(); } g.fillStyle = '#fff'; g.fillRect(0, h - 24, 14, 24); });
-const maskTex = (KIT, owl) => two(1024, 512, (g, w, h, e) => { const k = KIT[e], A = e ? k.band : k.base, B = e ? k.helmet : k.band, X = a => a * w, Y = v => (1 - v) * h; g.fillStyle = k.edge; g.fillRect(0, 0, w, h); // avant au centre, v = 0,36 : zone unie pour les pièces rapportées
+const maskTex = KIT => two(1024, 512, (g, w, h, e) => { const k = KIT[e], A = e ? k.band : k.base, B = e ? k.helmet : k.band, X = a => a * w, Y = v => (1 - v) * h; g.fillStyle = k.edge; g.fillRect(0, 0, w, h); // avant au centre, v = 0,36 : zone unie pour les pièces rapportées
   for (const s of [0, 1]) { const q = a => X(s ? 1 - a : a); poly(g, B, [q(0), Y(.98)], [q(.2), Y(.9)], [q(.36), Y(.72)], [q(.3), Y(.6)], [q(.39), Y(.52)], [q(.3), Y(.44)], [q(.37), Y(.3)], [q(.26), Y(.12)], [q(0), Y(.1)]); g.strokeStyle = A; g.lineWidth = 17; g.lineJoin = 'miter'; g.beginPath(); [[.2, .9], [.36, .72], [.3, .6], [.39, .52], [.3, .44], [.37, .3], [.26, .12]].forEach(([a, b], i) => i ? g.lineTo(q(a), Y(b)) : g.moveTo(q(a), Y(b))); g.stroke(); }
-  for (const u of [.245, .755]) { g.save(); g.translate(X(u), Y(.55)); g.scale(62, 72); e ? owl(g) : drawLogo(g); g.restore(); } poly(g, A, [X(.5) - 120, 0], [X(.5) + 120, 0], [X(.5), Y(.63)]); poly(g, B, [X(.5) - 80, 0], [X(.5) + 80, 0], [X(.5), Y(.68)]); g.fillStyle = '#fff'; g.fillRect(X(.5) - 20, Y(.36) - 20, 40, 40); });
+  for (const u of [.245, .755]) { g.save(); g.translate(X(u), Y(.55)); g.scale(62, 72); e ? drawBear(g) : drawLogo(g); g.restore(); } poly(g, A, [X(.5) - 120, 0], [X(.5) + 120, 0], [X(.5), Y(.63)]); poly(g, B, [X(.5) - 80, 0], [X(.5) + 80, 0], [X(.5), Y(.68)]); g.fillStyle = '#fff'; g.fillRect(X(.5) - 20, Y(.36) - 20, 40, 40); });
 
 /** Maille de chandail : petits trous réguliers et froissement léger. */
 const knit = () => { const r = relief(256, (x, y) => { const a = x / 256 * TAU, b = y / 256 * TAU, o = Math.round(y / 16) % 2 * Math.PI; return .5 + .12 * Math.sin(a * 2 + 1.7 * Math.sin(b)) * Math.cos(b * 3) + .1 * Math.max(0, Math.sin(a * 16 + o)) * Math.abs(Math.sin(b * 8)); }, 2.2); r.repeat.set(7, 5); return r; };
 /** Pièces détaillées : { nom: [géométrie, matériau ou null pour garder l'actuel, projette une ombre] } */
-export function detailed(cloth, { KIT, owl, blade, LEN, helmetMap }) {
+export function detailed(cloth, { KIT, blade, LEN, helmetMap }) {
   const n = knit(), M = o => new THREE.MeshStandardMaterial({ roughness: .8, ...o }), pore = relief(128, (x, y) => hash(x * .7, y * .7, 1) * .5 + .5 * noise(x / 4, y / 4, 0), .9); pore.repeat.set(14, 9);
   const team = o => { const m = celled(M({ vertexColors: true, ...o })); m.userData.team = true; return m; }, kit = team({ map: swatches(KIT), roughness: .55 }), tape = M({ map: tapeTex('#24272c', 'rgba(0,0,0,.6)'), roughness: .92 }), gum = M({ map: tapeTex('#f0eee8', 'rgba(90,90,86,.5)'), vertexColors: true, roughness: .7 });
   return {
     torso: [torso(), cloth('torso', n), 1], pants: [pants(), cloth('pants', n), 1], upper: [upper(), cloth('upper', n), 1], fore: [fore(), cloth('fore', n), 1], thigh: [thigh(), cloth('thigh', n), 1], shin: [shin(), cloth('shin', n), 1],
     glove: [glove(), kit, 0], skate: [skate(), null, 0], helmet: [helmet(), M({ map: helmetMap, vertexColors: true, roughness: .2, envMapIntensity: 1.35, side: THREE.DoubleSide }), 1], visor: [visor(), M({ vertexColors: true, transparent: true, opacity: .2, roughness: .03, envMapIntensity: 2.2, side: THREE.DoubleSide, depthWrite: false }), 0],
-    pad: [pad(), team({ map: padTex(KIT), roughness: .38 }), 1], trapper: [trapper(), kit, 1], blocker: [blocker(), team({ map: blockTex(KIT), roughness: .38 }), 1], mask: [mask(), team({ map: maskTex(KIT, owl), roughness: .14, envMapIntensity: 1.4, side: THREE.DoubleSide }), 1], cage: [cage(), null, 0],
+    pad: [pad(), team({ map: padTex(KIT), roughness: .38 }), 1], trapper: [trapper(), kit, 1], blocker: [blocker(), team({ map: blockTex(KIT), roughness: .38 }), 1], mask: [mask(), team({ map: maskTex(KIT), roughness: .14, envMapIntensity: 1.4, side: THREE.DoubleSide }), 1], cage: [cage(), null, 0],
     shaft: [shaft(), M({ map: shaftTex(), roughness: .3 }), 1], blade: [blade(1, -1, LEN, 32, 8), tape, 1], gblade: [gblade(blade, LEN), gum, 1], paddle: [paddle(), gum, 1],
     head: [head(), M({ map: faceTex(), normalMap: pore, normalScale: new THREE.Vector2(.25, .25), vertexColors: true, roughness: .5 }), 0], eyes: [eyes(), M({ vertexColors: true, roughness: .07, envMapIntensity: 1.6 }), 0], hair: [hair(), M({ vertexColors: true, roughness: .7 }), 0], beard: [beard(), M({ vertexColors: true, roughness: .78 }), 0]
   };

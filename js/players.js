@@ -1,7 +1,7 @@
 // Joueurs procéduraux : squelette par cinématique inverse, rendu par instances (un appel par type de pièce).
 import * as THREE from 'three';
 import { mergeGeometries } from './merge.js';
-import { drawLogo } from './logo.js';
+import { drawLogo, drawBear } from './logo.js';
 import { detailed } from './detail.js';
 import { bendAt, BLADE } from './physics.js';
 import { paint, canvas, tex, font, grad, grain, relief, surf, curve, rbox, tint, celled, mirrorMat, rim } from './gfx.js';
@@ -58,11 +58,9 @@ export const blockerGeo = () => mergeGeometries([tint(rbox(.205, .37, .05, .02, 
 // ---------- textures ----------
 const KIT = [
   { base: '#b80f2a', lite: '#d8213f', dark: '#6d0717', band: '#17336b', edge: '#f4f4f2', pants: '#152a54', num: '#f8f8f6', helmet: '#17336b', mask: '#ffffff', glove: '#21407e', pad: '#f6f4ef', trapper: '#c41430', blocker: '#f6f4ef' },
-  { base: '#16315c', lite: '#24508f', dark: '#0a1830', band: '#8fd0ee', edge: '#f2fafd', pants: '#0f1f3b', num: '#ffffff', helmet: '#12284d', mask: '#b9e2f4', glove: '#1b3a6b', pad: '#e4f1f8', trapper: '#1d3f77', blocker: '#e4f1f8' }
+  { base: '#17181b', lite: '#383a40', dark: '#050506', out: '#f5b51b', band: '#f5b51b', edge: '#f4f1e6', pants: '#141518', num: '#ffffff', helmet: '#17181b', mask: '#f5b51b', glove: '#1d1e22', pad: '#f4f1e6', trapper: '#d99a0c', blocker: '#f4f1e6' }
 ];
 const NUMS = [9, 19, 14, 4, 27, 31, 10, 17, 88, 5, 44, 35], SKIN = ['#efc4a5', '#cf9870', '#925f40', '#f6d3b8'], HAIR = ['#4f3322', '#38281f', '#241c19', '#8f6235', '#6e3d20', '#c79a58'];
-/** Écusson des Harfangs : hibou des neiges. */
-function owl(g) { const e = (x, y, a, b, c, r = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, r, 0, 7); g.fill(); }; for (const s of [-1, 1]) { e(s * .62, .1, .3, .72, '#8fd0ee', s * -.5); e(s * .6, .06, .22, .6, '#f6fbfe', s * -.5); } e(0, 0, .72, .84, '#8fd0ee'); e(0, 0, .64, .76, '#f8fcff'); for (const s of [-1, 1]) { e(s * .27, -.18, .27, .29, '#8fd0ee'); e(s * .27, -.18, .17, .18, '#ffc92e'); e(s * .25, -.17, .085, .1, '#0a1424'); } g.fillStyle = '#e59a1c'; g.beginPath(); g.moveTo(-.1, .02); g.lineTo(.1, .02); g.lineTo(0, .27); g.fill(); g.strokeStyle = '#7fb9d6'; g.lineWidth = .045; for (let i = 0; i < 3; i++) for (const x of [-.26, 0, .26]) { g.beginPath(); g.arc(x, .36 + i * .13, .09, .3, 2.8); g.stroke(); } }
 /** Ombrage de tissu : occlusion, plis, lumière venue du haut. */
 function folds(g, w, h, n, a) { for (let i = 0; i < n; i++) { const x = Math.random() * w, y = Math.random() * h, l = h * (.15 + Math.random() * .35), d = (Math.random() - .5) * w * .1, b = 6 + Math.random() * 16; for (const o of [-w, 0, w]) for (const [k, c] of [[0, `rgba(0,0,10,${a})`], [b * .8, `rgba(255,255,255,${a * .6})`]]) { g.strokeStyle = c; g.lineWidth = b; g.lineCap = 'round'; g.beginPath(); g.moveTo(x + o + k, y); g.quadraticCurveTo(x + o + k + d, y + l / 2, x + o + k + d * .4, y + l); g.stroke(); } } }
 const CW = 1024, CH = 512, yT = y => (1 - y / 1.03) * CH;
@@ -71,14 +69,14 @@ function jerseyBase(k, t) {
   if (t === 0) { bar(.385, .71, k.edge); bar(.43, .665, k.band); bar(0, .15, k.edge); bar(0, .115, k.band); } else { bar(.1, .3, k.edge); bar(.125, .275, k.band); bar(.17, .23, k.base); g.fillStyle = k.band; for (const x of [0, CW]) { g.beginPath(); g.ellipse(x, 0, 240, 92, 0, 0, 7); g.fill(); } g.beginPath(); g.ellipse(CW / 2, 0, 210, 74, 0, 0, 7); g.fill(); }
   // col lacé, écusson, coutures
   bar(.985, 1.03, k.edge); g.strokeStyle = '#fff'; g.lineWidth = 3; for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(CW / 2 - 12, 30 + i * 13); g.lineTo(CW / 2 + 12, 40 + i * 13); g.moveTo(CW / 2 + 12, 30 + i * 13); g.lineTo(CW / 2 - 12, 40 + i * 13); g.stroke(); }
-  g.save(); g.translate(CW / 2, yT(.6)); g.scale(106, 122); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 8; t ? owl(g) : drawLogo(g); g.restore();
+  g.save(); g.translate(CW / 2, yT(.6)); g.scale(106, 122); g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 8; t ? drawBear(g) : drawLogo(g); g.restore();
   g.setLineDash([5, 4]); g.strokeStyle = 'rgba(255,255,255,.2)'; g.lineWidth = 1.5; for (const x of [.25 * CW, .75 * CW]) { g.beginPath(); g.moveTo(x, 90); g.lineTo(x, CH); g.stroke(); } g.setLineDash([]);
   g.fillStyle = 'rgba(0,0,0,.13)'; for (let y = 0; y < CH; y += 5) for (let x = y % 10 ? 2 : 0; x < CW; x += 5) g.fillRect(x, y, 2, 2); // maille
   return c;
 }
 function jerseyCell(g, x, y, base, k, n) {
   g.save(); g.beginPath(); g.rect(x, y, CW, CH); g.clip(); g.translate(x, y); g.drawImage(base, 0, 0);
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.font = font(218); for (const o of [0, CW]) { g.save(); g.translate(o, yT(.58)); g.scale(.9, 1); g.strokeStyle = k.dark; g.lineWidth = 16; g.strokeText(n, 0, 8); g.fillStyle = k.num; g.fillText(n, 0, 8); g.restore(); }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; g.font = font(218); for (const o of [0, CW]) { g.save(); g.translate(o, yT(.58)); g.scale(.9, 1); g.strokeStyle = k.out || k.dark; g.lineWidth = 16; g.strokeText(n, 0, 8); g.fillStyle = k.num; g.fillText(n, 0, 8); g.restore(); }
   for (const u of [.25, .75]) { const a = g.createRadialGradient(u * CW, yT(.72), 10, u * CW, yT(.72), 150); a.addColorStop(0, 'rgba(0,0,12,.5)'); a.addColorStop(1, 'rgba(0,0,12,0)'); g.fillStyle = a; g.fillRect(0, 0, CW, CH); } folds(g, CW, CH, 34, .1);
   g.fillStyle = grad(g, 0, 0, 0, CH, [0, 'rgba(0,0,12,.3)'], [.07, 'rgba(0,0,12,0)'], [.72, 'rgba(0,0,12,0)'], [1, 'rgba(0,0,12,.5)']); g.fillRect(0, 0, CW, CH); g.restore();
 }
@@ -142,6 +140,7 @@ export function sweep(rings, seg = 20) {
 // pièces propres aux gardiens et aux patineurs : on ne calcule que les exemplaires utiles
 const GOALIE = ['pad', 'trapper', 'blocker', 'mask', 'cage', 'gblade', 'paddle'], SKATER = ['glove', 'head', 'helmet', 'visor', 'blade', 'shin'];
 
+const WM = new THREE.Matrix4();
 export class Squad {
   constructor(scene, shadowTex, mirror = new THREE.Group()) {
     this.hdN = 0; this.hdD = 0; this.rank = []; this.key = ''; this.eye = new THREE.Vector3(); this.parts = {}; this.group = new THREE.Group(); scene.add(this.group); this.mirror = new THREE.Group(); mirror.add(this.mirror);
@@ -159,7 +158,7 @@ export class Squad {
   detail(n, dist) {
     this.hdN = n; this.hdD = dist; this.key = ''; this.rank = []; if (!n) { if (this.hd) for (const h of Object.values(this.hd)) h.o.count = 0; for (const p of Object.values(this.parts)) if (p.q) p.q.instanceMatrix = p.o.instanceMatrix; return; }
     if (!this.hd) { this.hd = {}; const mats = {}, cloth = (k, map) => mats[this.parts[k].o.material.uuid] ??= rim(celled(new THREE.MeshLambertMaterial({ vertexColors: true, map: this.parts[k].o.material.map, color: this.parts[k].o.material.color, normalMap: map, normalScale: new THREE.Vector2(.55, .55) })));
-      for (const [k, [g, mat, cast]] of Object.entries(detailed(cloth, { KIT, owl, blade: bladeGeo, LEN: BLADE.len, helmetMap: this.parts.helmet.o.material.map }))) { const c = this.parts[k]?.n || 1, m = mat || this.parts[k].o.material; if (mat?.isMeshStandardMaterial && !mat.userData.rim) { rim(mat); mat.userData.rim = true; } const o = new THREE.InstancedMesh(g, m, c * MAX); o.count = 0; o.frustumCulled = false; o.castShadow = !!cast; o.receiveShadow = k !== 'visor'; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.setColorAt(0, WHITE); let cell = null; if (this.parts[k]?.cell || mat?.userData.team) g.setAttribute('aCell', cell = new THREE.InstancedBufferAttribute(new Float32Array(c * MAX * 2), 2)); this.hd[k] = { o, n: c, cell, team: !!mat?.userData.team, slot: [] }; this.group.add(o); } }
+      for (const [k, [g, mat, cast]] of Object.entries(detailed(cloth, { KIT, blade: bladeGeo, LEN: BLADE.len, helmetMap: this.parts.helmet.o.material.map }))) { const c = this.parts[k]?.n || 1, m = mat || this.parts[k].o.material; if (mat?.isMeshStandardMaterial && !mat.userData.rim) { rim(mat); mat.userData.rim = true; } const o = new THREE.InstancedMesh(g, m, c * MAX); o.count = 0; o.frustumCulled = false; o.castShadow = !!cast; o.receiveShadow = k !== 'visor'; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.setColorAt(0, WHITE); let cell = null; if (this.parts[k]?.cell || mat?.userData.team) g.setAttribute('aCell', cell = new THREE.InstancedBufferAttribute(new Float32Array(c * MAX * 2), 2)); this.hd[k] = { o, n: c, cell, team: !!mat?.userData.team, slot: [] }; this.group.add(o); } }
     for (const p of Object.values(this.parts)) if (p.q) { p.qm ??= new THREE.InstancedBufferAttribute(new Float32Array(p.n * MAX * 16), 16).setUsage(THREE.DynamicDrawUsage); p.q.instanceMatrix = p.qm; }
   }
   /** Choisit les joueurs proches de l'œil ; avec un peu d'hystérésis pour ne pas alterner. */
@@ -177,7 +176,9 @@ export class Squad {
     });
     if (drawn) this.jt.needsUpdate = true; for (const { o, n, q, cell, used } of Object.values(this.parts)) { o.count = n * used; if (q) q.count = n * used; o.instanceColor.needsUpdate = true; if (cell) cell.needsUpdate = true; }
   }
-  put(k, i, j, m) { const p = this.parts[k], s = p ? p.slot[i] : -1, h = this.hdN ? this.hd[k] : null, r = h ? h.slot[i] : -1; if (s >= 0) { p.o.setMatrixAt(s * p.n + j, r >= 0 ? ZERO : m); if (this.hdN && p.qm) m.toArray(p.qm.array, (s * p.n + j) * 16); } if (r >= 0) h.o.setMatrixAt(r * h.n + j, m); }
+  /** Déformation du joueur en cours (mode bizarre) : hauteur et envol, autour de la glace. */
+  bend(m) { const e = WM.copy(m).elements, k = this.wy; e[1] *= k; e[5] *= k; e[9] *= k; e[13] = e[13] * k + this.wd; return WM; }
+  put(k, i, j, m) { if (this.wy !== 1 || this.wd) m = this.bend(m); const p = this.parts[k], s = p ? p.slot[i] : -1, h = this.hdN ? this.hd[k] : null, r = h ? h.slot[i] : -1; if (s >= 0) { p.o.setMatrixAt(s * p.n + j, r >= 0 ? ZERO : m); if (this.hdN && p.qm) m.toArray(p.qm.array, (s * p.n + j) * 16); } if (r >= 0) h.o.setMatrixAt(r * h.n + j, m); }
   /** Segment A→B ; pour les pièces unitaires la longueur est mise à l'échelle sur Y. */
   seg(k, i, j, A, B, hint, scale = true) {
     Y.subVectors(B, A); const l = Y.length() || 1e-4; Y.divideScalar(l); Z.copy(hint).addScaledVector(Y, -hint.dot(Y)); if (Z.lengthSq() < 1e-5) Z.set(0, 0, 1).addScaledVector(Y, -Y.z); Z.normalize(); X.crossVectors(Y, Z);
@@ -189,7 +190,7 @@ export class Squad {
   }
   update(players, puck, humanView) {
     if (this.hdN) this.near(players);
-    players.forEach((p, i) => { pi = 0; p.goalie ? this.goalie(p, i, humanView) : p.human ? this.ghost(p, i) : this.skater(p, i); const s = p.goalie ? 1.3 : 1.05; M.makeScale(s, 1, s).setPosition(p.pos.x, .006, p.pos.z); this.shadow.setMatrixAt(i, M); for (let j = 0; j < 2; j++) { const a = p.caps[j].A, k = (p.goalie ? .42 : .3) / (1 + Math.max(0, a.y - .06) * 9); M.makeScale(k, 1, k * 1.25).setPosition(a.x, .007, a.z); this.shadow.setMatrixAt(MAX + 1 + i * 2 + j, p.human && !p.goalie ? ZERO : M); } });
+    players.forEach((p, i) => { pi = 0; this.wy = p.sy || 1; this.wd = p.dy || 0; this.hs = p.hs || 1; p.goalie ? this.goalie(p, i, humanView) : p.human ? this.ghost(p, i) : this.skater(p, i); const s = p.goalie ? 1.3 : 1.05; M.makeScale(s, 1, s).setPosition(p.pos.x, .006, p.pos.z); this.shadow.setMatrixAt(i, M); for (let j = 0; j < 2; j++) { const a = p.caps[j].A, k = (p.goalie ? .42 : .3) / (1 + Math.max(0, a.y - .06) * 9); M.makeScale(k, 1, k * 1.25).setPosition(a.x, .007, a.z); this.shadow.setMatrixAt(MAX + 1 + i * 2 + j, p.human && !p.goalie ? ZERO : M); } });
     const s = Math.max(.08, .1 + puck.y * .12); M.makeScale(s, 1, s).setPosition(puck.x, .008, puck.z); this.shadow.setMatrixAt(MAX, M);
     for (const { o, qm } of Object.values(this.parts)) { o.instanceMatrix.needsUpdate = true; if (this.hdN && qm) qm.needsUpdate = true; } if (this.hdN) for (const { o } of Object.values(this.hd)) o.instanceMatrix.needsUpdate = true; this.shadow.instanceMatrix.needsUpdate = true;
   }
@@ -219,14 +220,17 @@ export class Squad {
     const butt = v().copy(top).addScaledVector(sh, -.08), heel = v().copy(bl).addScaledVector(sh, -.02), low2 = v().copy(top).addScaledVector(sh, .48);
     this.seg('shaft', i, 0, heel, butt, D(side, 0, 0));
     X.copy(sh).setY(0).normalize(); X.addScaledVector(D(side, 0, -.2), .35).normalize(); Z.crossVectors(X, Y.set(0, 1, 0)).normalize(); M.makeBasis(X, Y, Z).setPosition(bl); this.put('blade', i, 0, M);
-    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(this.sculpted(i) ? D(s * .232, -.015, .02) : D(s * .25, .05, .03)), el = this.joint(sho, hand, .3 * K, .3 * K, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); this.put('glove', i, j, M); });
+    // pause banane : la main du bas quitte le bâton et va à la bouche
+    const eat = p.eat > 0; if (eat) { const done = 1 - p.eat / p.eat0; low2.copy(p.mouth).addScaledVector(f, .05 + .05 * Math.abs(Math.sin(p.eat * 5.3))).addScaledVector(D(side, 0, 0), .03); low2.y -= .2 - .1 * done; }
+    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(this.sculpted(i) ? D(s * .232, -.015, .02) : D(s * .25, .05, .03)), el = this.joint(sho, hand, .3 * K, .3 * K, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(eat && j ? v(0, 1, 0) : sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); if (eat && j) (p.snack ??= new THREE.Vector3()).copy(hand); this.put('glove', i, j, M); });
     p.caps[2].A.copy(hip); p.caps[2].B.copy(chest);
   }
   body(p, i, hip, chest, head, up, f, goalie) {
     const top = v().copy(chest).addScaledVector(up, .14), pb = v().copy(hip).addScaledVector(up, -.22), pt = v().copy(hip).addScaledVector(up, .1), base = v().copy(hip).addScaledVector(up, -.02), back = v().copy(f).negate();
     this.seg('torso', i, 0, base, top, back); this.seg('pants', i, 0, pb, pt, back);
     // la tête regarde la rondelle
-    const look = v().copy(p.look).sub(head); look.y *= .6; look.normalize(); Z.copy(look).negate(); X.crossVectors(Y.set(0, 1, 0), Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(head);
+    const look = v().copy(p.look).sub(head); look.y *= .6; look.normalize(); Z.copy(look).negate(); X.crossVectors(Y.set(0, 1, 0), Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(head); (p.mouth ??= new THREE.Vector3()).copy(head).addScaledVector(Y, -.118 * this.hs).addScaledVector(Z, -.118 * this.hs);
+    if (this.hs !== 1) { M.scale(new THREE.Vector3().setScalar(this.hs)); M.elements[13] += .13 * (this.hs - 1); p.mouth.y += .13 * (this.hs - 1); }
     if (goalie) { this.put('mask', i, 0, M); this.put('cage', i, 0, M); if (this.hdN) { M.scale(v(.93, .96, .96)); this.put('head', i, 0, M); this.put('eyes', i, 0, M); } } else { this.put('eyes', i, 0, M); this.put('hair', i, 0, M); this.put('beard', i, 0, M); this.put('head', i, 0, M); this.put('helmet', i, 0, M); this.put('visor', i, 0, M); }
   }
   goalie(p, i) {
