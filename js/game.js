@@ -141,7 +141,7 @@ export class Game {
       if (near && me.assist && !k.holder && !k.inNet) this.cradle(m1, me, h);
       if (has) m0.copy(m1);
     }
-    if (touch) { k.last = this.me; k.dump = this.me.pos.z; this.poss = 0; if (this.me.goalie && hit > 5) this.saved(this.me, hit); }
+    if (touch) { this.touched(this.me); this.poss = 0; if (this.me.goalie && hit > 5) this.saved(this.me, hit); }
     if (hit > .15) this.h.haptic(clamp(.12 + hit / 14, 0, 1), 20 + hit * 5, 'stick'); if (hit > .5) this.h.sound('stick', k.pos, hit);
     if (hit > .2 && k.vel.length() > 7 && this.me && !this.me.goalie) { const sp = k.vel.length(); k.speed = sp; this.fired = true; this.shotAt = this.time; k.shooter = this.me; if (k.vel.z < -5) { this.stats.best = Math.max(this.stats.best, sp); this.h.speed?.(sp * 3.6); if (this.onNet(1) && !this.counted) { this.stats.shots++; this.counted = 1; } } } else if (k.vel.length() < 4) this.counted = 0;
   }
@@ -161,8 +161,12 @@ export class Game {
     const p = this.players[i], k = this.puck, g = p?.goalie; if (!p || this.state === 'dead') return;
     if (f > 1) { this.h.sound(c === 3 && g ? 'glove' : 'pad', k.pos, f); if (p.human) this.h.haptic(.9, 60, c === 3 ? 'glove' : 'both'); }
     if (g) { if (f > 4) this.saved(p, f); if (c === 3 && f > 3 && (p.human || Math.random() < .6)) { k.vel.set(0, 0, 0); layFlat(k); this.freeze(p, 'Mitaine !'); return; } }
-    if (f > .3) k.last = p;
+    if (f > .1) this.touched(p);
   }
+  /** Dernier à toucher la rondelle, et où elle était : c'est elle qui compte pour le dégagement, pas le corps du joueur. */
+  touched(p) { const k = this.puck; k.last = p; k.dump = k.pos.z; }
+  /** Dégagement hybride : à la ligne des buts, est-ce que l'équipe t est la plus proche de la rondelle ? À égalité, on siffle. */
+  firstToPuck(t) { const k = this.puck, near = a => Math.min(99, ...this.players.filter(p => !p.goalie && p.stun <= 0 && (p.team === t) === a).map(p => Math.hypot(p.pos.x - k.pos.x, p.pos.z - k.pos.z))); return near(true) < near(false) - .5; }
   saved(p, f) { if (p.savedAt && this.time - p.savedAt < 1) return; p.savedAt = this.time; this.excite = Math.max(this.excite, .55); if (p.human) { if (this.o.mode === 'match') { this.stats.saves++; this.h.msg('Arrêt !', `${Math.round(f * 3.6)} km/h`, 1); } } }
   freeze(p, why = 'Rondelle gelée') { if (this.state !== 'play') return; this.whistle(why, '', (this.puck.pos.x < 0 ? -1 : 1) * 6.7, Zu(p.team, -21)); }
   strip(from, by) { from.cool = .7; from.wind = 0; this.puck.holder = null; if (by?.human) { this.stats.steals++; this.excite = Math.max(this.excite, .3); } }
@@ -175,7 +179,12 @@ export class Game {
     // hors-jeu
     for (const t of [0, 1]) if (U(t, pz) <= RINK.blue + .3 && U(t, z) > RINK.blue + .3) { const l = k.holder || k.last; if (l && l.team === t) { const off = this.players.find(p => p.team === t && p !== l && !p.goalie && U(t, p.pos.z) > RINK.blue + .7); if (off) return this.whistle('Hors-jeu', off.human ? 'Attends que la rondelle entre avant toi' : '', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, 6.1)); } }
     // dégagement refusé
-    if (Math.abs(z) > RINK.goal && Math.abs(pz) <= RINK.goal && !k.holder && !k.inNet && k.last && k.dump != null && !k.last.goalie) { const t = k.last.team; if (U(t, z) > 0 && U(t, k.dump) < 0) return this.whistle('Dégagement refusé', '', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, -21)); }
+    if (Math.abs(z) > RINK.goal && Math.abs(pz) <= RINK.goal && !k.holder && !k.inNet && k.last && k.dump != null) {
+      const t = k.last.team; if (U(t, z) > 0 && U(t, k.dump) < 0) {
+        if (!this.firstToPuck(t)) return this.whistle('Dégagement refusé', k.last.human ? 'Tu as lancé avant la ligne rouge' : 'Lancé avant la ligne rouge', (k.pos.x < 0 ? -1 : 1) * 6.7, Zu(t, -21));
+        k.dump = null; this.h.msg('Dégagement annulé', t ? 'Les Harfangs arrivent les premiers' : 'Ton équipe arrive la première', 1.4);
+      }
+    }
     // rondelle gelée par un gardien
     let near = null; for (const p of this.players) if (p.goalie && !k.holder && Math.abs(k.pos.z) < RINK.goal + .2 && Math.hypot(k.pos.x - p.pos.x, k.pos.z - p.pos.z) < .95 && k.vel.length() < 1.6) near = p;
     k.frozen = near ? (k.frozen || 0) + dt : 0; if (k.frozen > .7) this.freeze(near);
@@ -238,7 +247,7 @@ export class Game {
     if (this.humanHas()) { p.ctl = 0; return; } // à toi : il doit d'abord te la harponner
     n.copy(k.vel).sub(p.vel).setY(0); const v = n.length(), mate = k.last && k.last !== p && k.last.team === p.team;
     if (!drill && v > lv.soft && !p.ctl) { // arrivée vive : une seule chance de l'amortir, meilleure sur une passe
-      const c = lv.hands * (mate ? 1.6 : .7) * clamp(1.35 - (v - lv.soft) / 16, 0, 1); if (Math.random() > c) { k.vel.multiplyScalar(rand(.35, .7)); k.vel.x += rand(-2.2, 2.2); k.vel.z += rand(-2.2, 2.2); k.last = p; p.cool = rand(.35, .6); this.h.sound('stick', k.pos, 5); return; }
+      const c = lv.hands * (mate ? 1.6 : .7) * clamp(1.35 - (v - lv.soft) / 16, 0, 1); if (Math.random() > c) { k.vel.multiplyScalar(rand(.35, .7)); k.vel.x += rand(-2.2, 2.2); k.vel.z += rand(-2.2, 2.2); this.touched(p); p.cool = rand(.35, .6); this.h.sound('stick', k.pos, 5); return; }
     }
     p.ctl = (p.ctl || 0) + dt; const a = 1 - Math.exp(-dt * 10); k.vel.x += (p.vel.x - k.vel.x) * a; k.vel.z += (p.vel.z - k.vel.z) * a; // la palette amortit
     if (!drill && p.ctl < lv.settle * (mate ? .35 : 1)) return;
@@ -268,16 +277,29 @@ export class Game {
   }
   /** Le bot n'agit sur la rondelle (tir, passe) que palette dessus. */
   onBlade(p) { const k = this.puck; return Math.hypot(k.pos.x - p.blade.x, k.pos.z - p.blade.z) < .28 && k.pos.y < .2; }
-  release(p, vx, vy, vz, shot) { const k = this.puck; k.holder = null; layFlat(k, p.shoots * k.vel.set(vx, vy, vz).length() * 4); k.last = p; k.dump = p.pos.z; p.cool = .45; k.speed = k.vel.length(); k.shooter = shot ? p : null; if (shot) { this.aiShots[p.team]++; this.shotAt = this.time; for (const g of this.players) if (g.goalie) { g.seen = 0; g.err = rand(-1, 1) * this.lv.noise; } } this.h.sound('stick', k.pos, k.speed * .7); }
+  release(p, vx, vy, vz, shot) { const k = this.puck; k.holder = null; layFlat(k, p.shoots * k.vel.set(vx, vy, vz).length() * 4); this.touched(p); p.cool = .45; k.speed = k.vel.length(); k.shooter = shot ? p : null; if (shot) { this.aiShots[p.team]++; this.shotAt = this.time; for (const g of this.players) if (g.goalie) { g.seen = 0; g.err = rand(-1, 1) * this.lv.noise; } } this.h.sound('stick', k.pos, k.speed * .7); }
   shoot(p) {
     const k = this.puck, t = p.team, gz = Zu(t, RINK.goal), g = this.players.find(o => o.goalie && o.team !== t), lv = this.lv, gap = g ? g.pos.x : 0;
     const side = Math.random() < .7 ? -Math.sign(gap + rand(-.25, .25)) || 1 : Math.sign(rand(-1, 1)), tx = side * rand(.55, .86) * NET.k + rand(-lv.err, lv.err), ty = Math.random() < .45 ? rand(.05, .3) : rand(.5, 1.1) * NET.k + rand(-lv.err, lv.err) * .5, sp = lv.shot * rand(.75, 1.05), dx = tx - k.pos.x, dz = gz - k.pos.z, d = Math.hypot(dx, dz), T = Math.max(d, 3) / sp;
     this.release(p, dx / d * sp, Math.max(0, (ty - .02) / T + 4.9 * T), dz / d * sp, true);
   }
   pass(p, o) {
-    const k = this.puck, tx = o.human ? o.blade.x : o.pos.x, tz = o.human ? o.blade.z : o.pos.z, d0 = Math.hypot(tx - k.pos.x, tz - k.pos.z), sp = o.human ? clamp(d0 * 1.1, 6, 10) : clamp(d0 * 1.4, 9, 16), T = d0 / sp, dx = tx + o.vel.x * T * .8 - k.pos.x, dz = tz + o.vel.z * T * .8 - k.pos.z, l = Math.hypot(dx, dz) || 1, v = sp + .3 * T; this.release(p, dx / l * v, 0, dz / l * v, false); k.dump = null; if (o.human) { this.call = 0; this.h.msg('Passe !', '', .8); }
+    const k = this.puck, far = o.human ? 13 : 16, tx = o.human ? o.blade.x : o.pos.x, tz = o.human ? o.blade.z : o.pos.z, d0 = Math.hypot(tx - k.pos.x, tz - k.pos.z), sp = o.human ? clamp(d0 * .95, 6, far) : clamp(d0 * 1.4, 9, far), T = d0 / sp, dx = tx + o.vel.x * T * .8 - k.pos.x, dz = tz + o.vel.z * T * .8 - k.pos.z, l = Math.hypot(dx, dz) || 1, v = sp + .3 * T; this.release(p, dx / l * v, 0, dz / l * v, false); if (o.human) { this.call = 0; this.h.msg('Passe !', '', .8); }
   }
   lane(a, bx, bz, t) { let m = 9; const dx = bx - a.x, dz = bz - a.z, l2 = dx * dx + dz * dz || 1; for (const o of this.players) if (o.team !== t && !o.goalie) { const s = clamp(((o.pos.x - a.x) * dx + (o.pos.z - a.z) * dz) / l2, 0, 1); m = Math.min(m, Math.hypot(a.x + dx * s - o.pos.x, a.z + dz * s - o.pos.z)); } return m; }
+  /**
+   * À qui passer ? Vers l'avant d'abord, et au joueur s'il est libre. En arrière seulement sous pression, sans option devant.
+   * Jamais à un coéquipier déjà en zone adverse quand la rondelle n'y est pas : ce serait hors-jeu.
+   */
+  choosePass(p, mates, press) {
+    const k = this.puck, t = p.team, u = U(t, p.pos.z); let best = null, bs = -1, back = null, bb = 0;
+    for (const o of mates) {
+      const ou = U(t, o.pos.z), d = o.pos.distanceTo(p.pos), call = o.human && this.call > 0; if (d < 2.5 || d > (o.human ? 24 : 19) || (ou > RINK.blue - .2 && u < RINK.blue)) continue; const ln = this.lane(k.pos, o.pos.x, o.pos.z, t); if (ln < (call ? .5 : .8)) continue;
+      const s = Math.min(ln, 3) * .4 + clamp(ou - u, -3, 12) * .12 + (o.human ? 1 : 0) + (call ? 4 : 0); if (ou > u - 1.5 || call) { if (s > bs) { bs = s; best = o; } } else if (ln > 1.5 && s > bb) { bb = s; back = o; }
+    }
+    if (best) return [best, best.human ? (this.call > 0 ? .8 : press < 2.2 ? .45 : .16) : press < 2.2 ? .3 : .05];
+    return back && press < 1.8 ? [back, .2] : [null, 0];
+  }
   carrier(p, dt) {
     const k = this.puck, t = p.team, u = U(t, p.pos.z), w = W(t, p.pos.x), lv = this.lv; p.hold += dt; p.think -= dt;
     if (p.wind > 0) { if (p.wind === .34) this.dribble(p, dt, .34); p.wind -= dt; const f = 1 - p.wind / .34; this.move(p, p.pos.x + p.vel.x, p.pos.z + p.vel.z, dt, lv.speed, n.set(0, 0, Zu(t, RINK.goal))); this.stickTo(p, p.shoots * lerp(.55, .3, f), lerp(-.35, -1.15, f), dt, 0, 20); if (p.wind <= 0) this.shoot(p); return; }
@@ -287,8 +309,8 @@ export class Game {
     if (p.think <= 0 && this.onBlade(p)) {
       p.think = .16; const angle = (RINK.goal - u) / (dist || 1);
       if (u > 10.5 && u < 26 && dist < 15 && angle > .32 && p.hold > .45) { const ln = this.lane(k.pos, 0, Zu(t, RINK.goal), t), pr = (dist < 7.5 ? .6 : dist < 11 ? .3 : .13) * (ln > .5 ? 1 : .5); if (Math.random() < pr) { p.wind = .34; return; } }
-      if (p.hold > .35 && mates.length) { let best = null, bs = 0; for (const o of mates) { const ou = U(t, o.pos.z), d = o.pos.distanceTo(p.pos); if (d < 3 || d > 19 || (ou > RINK.blue - .2 && u < RINK.blue)) continue; const ln = this.lane(k.pos, o.pos.x, o.pos.z, t); let s = Math.min(ln, 3) * .5 + (ou - u) * .07 + (o.human ? .25 : 0); if (o.human && this.call > 0) s += 2.5; if (ln < .8) s -= 1.5; if (s > bs) { bs = s; best = o; } } const pr = best?.human && this.call > 0 ? .7 : press < 2.2 ? .3 : .045; if (best && Math.random() < pr) return this.pass(p, best); }
-      if (p.hold > 7 && u < 0 && press < 2) return this.release(p, Xw(t, Math.sign(w || 1) * 6), 1.5, Zu(t, 13));
+      if (p.hold > .35 && mates.length) { const [o, pr] = this.choosePass(p, mates, press); if (o && Math.random() < pr) return this.pass(p, o); }
+      if (p.hold > 7 && u < 0 && press < 2) { const v = Math.sqrt(1.25 * (23 - u)); return this.release(p, Xw(t, Math.sign(w || 1) * .45 * v), 1, Zu(t, .85 * v)); } // dégage par la bande, dosé pour mourir avant la ligne des buts
     }
     let tu = u + 7, tw = w * .9; if (u > RINK.blue - 2.5 && u < RINK.blue + .3 && offs) { tu = RINK.blue - 1.2; tw = w + Math.sin(p.wob) * 3; } else if (u > 9) { tu = 21.5; tw = clamp(w * .55, -4, 4) + Math.sin(p.wob * 1.3) * 1.5; } if (u > 22) { tu = 19; tw = w > 0 ? 5 : -5; }
     if (foe && press < 4 && U(t, foe.pos.z) > u - .3) tw += (w - W(t, foe.pos.x) >= 0 ? 1 : -1) * (4.4 - press) * 1.7; tw = clamp(tw, -11, 11);
@@ -330,10 +352,10 @@ export class Game {
   screenShot(target, speed) {
     const k = this.puck; if (this.state !== 'play' || k.inNet) return false; if (k.holder) { if (k.holder.team === 0) return false; this.strip(k.holder, this.me); }
     const dx = target.x - k.pos.x, dz = target.z - k.pos.z, d = Math.hypot(dx, dz) || 1, T = Math.max(d, 3) / speed; k.vel.set(dx / d * speed, Math.max(0, (target.y - k.pos.y) / T + 4.9 * T * (target.y > .06 ? 1 : 0)), dz / d * speed);
-    layFlat(k, this.me.shoots * speed * 4); k.last = k.shooter = this.me; k.dump = this.me.pos.z; k.speed = speed; this.fired = true; this.shotAt = this.time; this.stats.best = Math.max(this.stats.best, speed); for (const g of this.players) if (g.goalie) { g.seen = 0; g.err = rand(-1, 1) * this.lv.noise; }
+    layFlat(k, this.me.shoots * speed * 4); k.shooter = this.me; this.touched(this.me); k.speed = speed; this.fired = true; this.shotAt = this.time; this.stats.best = Math.max(this.stats.best, speed); for (const g of this.players) if (g.goalie) { g.seen = 0; g.err = rand(-1, 1) * this.lv.noise; }
     if (this.onNet(1)) this.stats.shots++; this.h.sound('stick', k.pos, speed * .7); return true;
   }
-  tap() { if (this.puck.holder && this.puck.holder.team === 0 && !this.puck.holder.human) this.call = 2.5; }
+  tap() { if (this.puck.holder && this.puck.holder.team === 0 && !this.puck.holder.human) { this.call = 2.5; if (this.o.mode === 'match' && U(0, this.me.pos.z) > RINK.blue - .2 && U(0, this.puck.holder.pos.z) < RINK.blue) this.h.msg('Tu es hors-jeu', 'Reviens derrière la ligne bleue pour recevoir', 1.6); } }
 }
 // capsules [indice, rayon] : gardien, patineur, joueur (jambes séparées : la rondelle passe entre elles)
 const GCAP = [[0, .13], [1, .13], [2, .25], [3, .15], [4, .15], [5, .16], [6, .06]], SCAP = [[0, .07], [1, .07], [2, .2]], HCAP = [[0, .06], [1, .06]], HIT = Array.from({ length: 12 }, (_, i) => Array.from({ length: 7 }, (_, c) => [i, c]));

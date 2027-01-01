@@ -127,3 +127,18 @@ test('bâton à saisir : pris, rigide, lâché il se couche sur la glace, puis r
   // lancé fort contre la bande : reste dans la patinoire, sans valeur invalide
   for (let i = 0; i < 20; i++) { g.held = {}; g.mode = 'free'; g.sleep = 0; g.p.set(12, 1.2, i); g.v.set(12, 3, i - 10); g.w.set(i, 8, -6); run(400, {}); assert.ok(Number.isFinite(g.p.x) && Math.abs(g.p.x) < 15.5 && g.p.y < .1 && g.p.y > -.02, `${g.p.toArray()}`); }
 });
+
+const match = async (size = 3) => { const { Game } = await import('../js/game.js'), ev = [], g = new Game({ roster() {}, sound() {}, haptic() {}, msg: a => ev.push(a), place() {}, over() {} }); g.start({ role: 'att', mode: 'match', level: 'junior', size, minutes: 3, shoots: 1, net: 1 }); g.state = 'play'; for (const p of g.players) p.pos.set(p.goalie ? 0 : 9, 0, p.goalie ? (p.team ? -26 : 26) : 15); return { g, ev, k: g.puck, foe: g.players.find(p => p.team && !p.goalie), mate: g.players.find(p => !p.team && !p.goalie && !p.human) }; };
+test('dégagement : lancé avant la ligne rouge et adversaire premier, sinon pas de sifflet', async () => {
+  const go = async f => { const m = await match(), { g, k } = m; g.me.pos.set(0, 0, 3); m.foe.pos.set(-5, 0, -20); k.pos.set(-6, .0127, 3); g.touched(g.me); f?.(m); k.pos.z = -27; g.rules(.01); k.pos.z = -27.3; g.rules(.01); return [g.state, m.ev.at(-1)]; };
+  assert.deepEqual(await go(), ['dead', 'Dégagement refusé']);
+  assert.equal((await go(({ g, k }) => { k.pos.z = -.5; g.touched(g.me); }))[0], 'play', 'corps derrière la ligne, rondelle devant : permis');
+  assert.equal((await go(({ g, k, mate }) => { k.pos.z = -4; g.touched(mate); }))[0], 'play', 'déviée par un allié passé la ligne');
+  assert.equal((await go(({ g, k, foe }) => { k.pos.z = -10; g.touched(foe); }))[0], 'play', "touchée par l'adversaire");
+  assert.deepEqual(await go(({ mate }) => mate.pos.set(-6, 0, -25)), ['play', 'Dégagement annulé']);
+});
+test('passe : le joueur devant est servi avant un bot derrière ; pas de passe hors-jeu', async () => {
+  const { g, k, foe, mate } = await match(5), back = g.players.find(p => !p.team && p.role === 'LD'), c = g.players.find(p => !p.team && p.role === 'LW'), mates = [g.me, back]; for (const p of g.players) if (p.team) p.pos.set(12, 0, 25);
+  c.pos.set(0, 0, 8); k.pos.set(0, 0, 7); back.pos.set(3, 0, 15); g.me.pos.set(-4, 0, 0); assert.equal(g.choosePass(c, mates, 9)[0], g.me); assert.equal(g.choosePass(c, mates, 1)[0], g.me);
+  g.me.pos.set(-4, 0, -12); assert.equal(g.choosePass(c, mates, 9)[0], null, 'hors-jeu : il garde la rondelle'); assert.equal(g.choosePass(c, mates, 1)[0], back, 'pressé, sans option devant');
+});

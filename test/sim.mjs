@@ -6,6 +6,7 @@ const [role = 'demo', mode = 'match', level = 'junior', size = '5'] = process.ar
 const squad = new Squad(new THREE.Scene(), null), me = { head: new THREE.Vector3(0, 1.7, 0), vel: new THREE.Vector3(), yaw: 0, blade0: null, blade1: null, fly: 0, fore: -1, gain: 1.9, scale: 1, assist: true, glove: null, grip: null };
 const g = new Game({ roster: p => squad.roster(p), sound: () => {}, haptic: () => {}, msg: a => { ev[a] = (ev[a] || 0) + 1; }, place: (p, y) => { me.head.set(p.x, 1.7, p.z); me.yaw = y; }, over: () => {} });
 g.start({ role: role === 'demo' ? null : role, mode, level, size: +size, minutes: 3, shoots: 1, net: +(process.argv[6] || 1) }); const dt = 1 / 72, k = g.puck; const gaps = []; let free = 0, play = 0, grabs = 0, was = null, own = [0, 0], cool = 0, far = 0, stuck = 0, mx = 0;
+const passes = { joueur: 0, avant: 0, arriere: 0 }, pass0 = g.pass.bind(g); g.pass = (p, o) => { const f = p.team ? 1 : -1; o.human ? passes.joueur++ : (o.pos.z - p.pos.z) * f < -1.5 ? passes.arriere++ : passes.avant++; pass0(p, o); };
 const N = mode === 'match' ? 72 * 720 : 72 * 400;
 for (let i = 0; i < N && !g.over; i++) {
   T += dt; cool -= dt; const m = g.me; let inp = null;
@@ -19,4 +20,4 @@ for (let i = 0; i < N && !g.over; i++) {
   if (g.state === 'play') { play++; if (!k.holder) free++; } if (k.holder && k.holder !== was) grabs++; was = k.holder; if (k.holder && g.state === 'play') gaps.push(Math.hypot(k.pos.x - k.holder.blade.x, k.pos.z - k.holder.blade.z)); if (k.holder) own[k.holder.team]++; if (![k.pos.x, k.pos.z, k.vel.x].every(Number.isFinite)) throw Error('NaN à ' + T); mx = Math.max(mx, k.vel.length());
   if (g.state === 'play' && !k.holder && k.vel.length() < .3) { stuck += dt; far = Math.max(far, stuck); } else stuck = 0;
 }
-console.log([role, mode, level, size].join(' '), JSON.stringify({ T: Math.round(T), score: g.score, tirsIA: g.aiShots, own: own.map(v => Math.round(v * dt)), libre: Math.round(free / play * 100) + ' %', prises: grabs, ecart_cm: [.5, .9, .99].map(q => Math.round(100 * (gaps.sort((a, b) => a - b)[Math.floor(gaps.length * q)] || 0))), immobile: +far.toFixed(1), vmax: +mx.toFixed(0), stats: g.stats, ev }));
+console.log([role, mode, level, size].join(' '), JSON.stringify({ T: Math.round(T), score: g.score, tirsIA: g.aiShots, own: own.map(v => Math.round(v * dt)), libre: Math.round(free / play * 100) + ' %', prises: grabs, passes, ecart_cm: [.5, .9, .99].map(q => Math.round(100 * (gaps.sort((a, b) => a - b)[Math.floor(gaps.length * q)] || 0))), immobile: +far.toFixed(1), vmax: +mx.toFixed(0), stats: g.stats, ev }));
