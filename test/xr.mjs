@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'; import { readFileSync } from 'node:
 const out = process.argv[2] || '.', b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 640, height: 400 } }); let err = 0;
 p.on('pageerror', e => { err++; console.log('ERREUR', e.message, e.stack?.split('\n')[1]); });
 await p.addInitScript(readFileSync(new URL('../node_modules/iwer/build/iwer.min.js', import.meta.url), 'utf8') + ';window.xrd=new IWER.XRDevice(IWER.metaQuest3);xrd.installRuntime({forceInstall:true});xrd.stereoEnabled=false;');
+if (process.argv[3]) await p.addInitScript(g => { if (!localStorage['glace-vive-options-v1']) localStorage['glace-vive-options-v1'] = JSON.stringify({ gfx: g }); }, process.argv[3]); // image : ultra, beau...
 await p.goto('http://localhost:8080/'); await p.waitForSelector('body.ready', { timeout: 60000 });
 await p.evaluate(() => { xrd.position.set(0, 1.7, 0); xrd.controllers.right.position.set(.3, 1, -.2); xrd.controllers.left.position.set(-.3, 1, -.2); });
 await p.evaluate(() => { __gv.opt.skate = 'lean'; }); await p.click('#vr', { timeout: 5000 }); await p.waitForTimeout(2500); console.log('session', await p.evaluate(() => JSON.stringify(__gv.state)), 'menu', await p.evaluate(() => __gv.hud.menu.visible)); await p.screenshot({ path: out + '/xr-menu.png' });

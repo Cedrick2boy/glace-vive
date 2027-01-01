@@ -2,8 +2,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from './merge.js';
 import { drawLogo } from './logo.js';
+import { detailed } from './detail.js';
 import { bendAt, BLADE } from './physics.js';
-import { paint, canvas, tex, font, grad, grain, relief, surf, curve, rbox, tint, celled, mirrorMat } from './gfx.js';
+import { paint, canvas, tex, font, grad, grain, relief, surf, curve, rbox, tint, celled, mirrorMat, rim } from './gfx.js';
 const K = 1.07; // patineurs : 1,88 m debout, plus les patins
 
 export const MAX = 12;
@@ -42,7 +43,7 @@ function headGeo() {
 }
 /** Jambière : boudins horizontaux, ailes, sangles. Face vers -Z. */
 function padGeo() {
-  const front = new THREE.BoxGeometry(.29, .84, .11, 6, 30, 2), p = front.attributes.position, uv = front.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / .145, y = p.getY(i) / .84 + .5, z = p.getZ(i); uv.setXY(i, .5 + x * .5, y); const roll = Math.abs(Math.sin(y * Math.PI * 9)) ** .5, k = z < 0 ? 1 : 0; p.setXYZ(i, p.getX(i) * (1 - .1 * sm(.8, 1, y) - .05 * k), y * .84, z - .09 - k * (.022 * roll * (1 - x * x * .6) + .02 * Math.exp(-(((y - .47) / .1) ** 2))) + k * .025 * Math.abs(x) ** 4 - .05 * k * sm(.16, 0, y)); } front.computeVertexNormals();
+  const front = new THREE.BoxGeometry(.29, .84, .11, 6, 30, 2), p = front.attributes.position, uv = front.attributes.uv; for (let i = 0; i < p.count; i++) { const x = p.getX(i) / .145, y = p.getY(i) / .84 + .5, z = p.getZ(i); uv.setXY(i, .5 - x * .5, y); const roll = Math.abs(Math.sin(y * Math.PI * 9)) ** .5, k = z < 0 ? 1 : 0; p.setXYZ(i, p.getX(i) * (1 - .1 * sm(.8, 1, y) - .05 * k), y * .84, z - .09 - k * (.022 * roll * (1 - x * x * .6) + .02 * Math.exp(-(((y - .47) / .1) ** 2))) + k * .025 * Math.abs(x) ** 4 - .05 * k * sm(.16, 0, y)); } front.computeVertexNormals();
   const l = [tint(front, '#ffffff', (x, y) => .6 + .4 * sm(0, .12, y))]; for (const s of [-1, 1]) l.push(plain(tint(rbox(.055, .82, .14, .022, s * .135, .42, -.015), '#d5d8da', (x, y) => .55 + .45 * sm(0, .15, y)))); l.push(plain(tint(rbox(.24, .09, .21, .03, 0, .05, -.1), '#e8eaeb', () => .75))); for (const y of [.2, .42, .66]) l.push(plain(tint(rbox(.3, .025, .03, .008, 0, y, .055), '#22262c'))); return mergeGeometries(l);
 }
 const plain = g => { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, .03, .97); return g; };
@@ -59,7 +60,7 @@ const KIT = [
   { base: '#b80f2a', lite: '#d8213f', dark: '#6d0717', band: '#17336b', edge: '#f4f4f2', pants: '#152a54', num: '#f8f8f6', helmet: '#17336b', mask: '#ffffff', glove: '#21407e', pad: '#f6f4ef', trapper: '#c41430', blocker: '#f6f4ef' },
   { base: '#16315c', lite: '#24508f', dark: '#0a1830', band: '#8fd0ee', edge: '#f2fafd', pants: '#0f1f3b', num: '#ffffff', helmet: '#12284d', mask: '#b9e2f4', glove: '#1b3a6b', pad: '#e4f1f8', trapper: '#1d3f77', blocker: '#e4f1f8' }
 ];
-const NUMS = [9, 19, 14, 4, 27, 31, 10, 17, 88, 5, 44, 35], SKIN = ['#efc4a5', '#cf9870', '#925f40', '#f6d3b8'];
+const NUMS = [9, 19, 14, 4, 27, 31, 10, 17, 88, 5, 44, 35], SKIN = ['#efc4a5', '#cf9870', '#925f40', '#f6d3b8'], HAIR = ['#4f3322', '#38281f', '#241c19', '#8f6235', '#6e3d20', '#c79a58'];
 /** Écusson des Harfangs : hibou des neiges. */
 function owl(g) { const e = (x, y, a, b, c, r = 0) => { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, r, 0, 7); g.fill(); }; for (const s of [-1, 1]) { e(s * .62, .1, .3, .72, '#8fd0ee', s * -.5); e(s * .6, .06, .22, .6, '#f6fbfe', s * -.5); } e(0, 0, .72, .84, '#8fd0ee'); e(0, 0, .64, .76, '#f8fcff'); for (const s of [-1, 1]) { e(s * .27, -.18, .27, .29, '#8fd0ee'); e(s * .27, -.18, .17, .18, '#ffc92e'); e(s * .25, -.17, .085, .1, '#0a1424'); } g.fillStyle = '#e59a1c'; g.beginPath(); g.moveTo(-.1, .02); g.lineTo(.1, .02); g.lineTo(0, .27); g.fill(); g.strokeStyle = '#7fb9d6'; g.lineWidth = .045; for (let i = 0; i < 3; i++) for (const x of [-.26, 0, .26]) { g.beginPath(); g.arc(x, .36 + i * .13, .09, .3, 2.8); g.stroke(); } }
 /** Ombrage de tissu : occlusion, plis, lumière venue du haut. */
@@ -139,22 +140,35 @@ export function sweep(rings, seg = 20) {
 }
 
 // pièces propres aux gardiens et aux patineurs : on ne calcule que les exemplaires utiles
-const GOALIE = ['pad', 'trapper', 'blocker', 'mask', 'cage', 'gblade'], SKATER = ['glove', 'head', 'helmet', 'visor', 'blade', 'shin'];
+const GOALIE = ['pad', 'trapper', 'blocker', 'mask', 'cage', 'gblade', 'paddle'], SKATER = ['glove', 'head', 'helmet', 'visor', 'blade', 'shin'];
 
 export class Squad {
   constructor(scene, shadowTex, mirror = new THREE.Group()) {
-    this.parts = {}; this.group = new THREE.Group(); scene.add(this.group); this.mirror = new THREE.Group(); mirror.add(this.mirror);
+    this.hdN = 0; this.hdD = 0; this.rank = []; this.key = ''; this.eye = new THREE.Vector3(); this.parts = {}; this.group = new THREE.Group(); scene.add(this.group); this.mirror = new THREE.Group(); mirror.add(this.mirror);
     [this.jc, this.jg] = canvas(CW * 3, CH * 4); this.jt = tex(this.jc, 8); this.bases = KIT.map(jerseyBase); this.cells = [];
     for (const [k, [g, n, m, cast, r]] of Object.entries(parts(this.jt))) {
-      const o = new THREE.InstancedMesh(g, m, n * MAX); o.frustumCulled = false; o.castShadow = !!cast; o.receiveShadow = k !== 'visor'; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < n * MAX; i++) { o.setMatrixAt(i, ZERO); o.setColorAt(i, WHITE); }
+      if ((m.isMeshStandardMaterial || m.isMeshLambertMaterial) && !m.userData.rim) { rim(m); m.userData.rim = true; } const o = new THREE.InstancedMesh(g, m, n * MAX); o.frustumCulled = false; o.castShadow = !!cast; o.receiveShadow = k !== 'visor'; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < n * MAX; i++) { o.setMatrixAt(i, ZERO); o.setColorAt(i, WHITE); }
       const cell = k === 'torso' || k in ROWSL ? new THREE.InstancedBufferAttribute(new Float32Array(n * MAX * 2), 2) : null; if (cell) g.setAttribute('aCell', cell);
       let q = null; if (r) { q = new THREE.InstancedMesh(r.g, r.m, n * MAX); if (cell) r.g.setAttribute('aCell', cell); q.instanceMatrix = o.instanceMatrix; q.instanceColor = o.instanceColor; q.frustumCulled = false; this.mirror.add(q); }
-      this.parts[k] = { o, n, q, cell, slot: [], used: 0 }; this.group.add(o);
+      this.parts[k] = { o, n, q, cell, slot: [], used: 0, qm: null }; this.group.add(o);
     }
     // ombres de contact : une sous le corps, une sous chaque patin
     const sg = new THREE.PlaneGeometry(1.5, 1.5); sg.rotateX(-Math.PI / 2); this.shadow = new THREE.InstancedMesh(sg, new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: false }), MAX * 3 + 1); this.shadow.frustumCulled = false; this.shadow.renderOrder = 1; this.group.add(this.shadow);
   }
-  roster(players) {
+  /** Nombre de joueurs en haute définition, et à quelle distance (m). Les pièces ne sont sculptées qu'à la première demande. */
+  detail(n, dist) {
+    this.hdN = n; this.hdD = dist; this.key = ''; this.rank = []; if (!n) { if (this.hd) for (const h of Object.values(this.hd)) h.o.count = 0; for (const p of Object.values(this.parts)) if (p.q) p.q.instanceMatrix = p.o.instanceMatrix; return; }
+    if (!this.hd) { this.hd = {}; const mats = {}, cloth = (k, map) => mats[this.parts[k].o.material.uuid] ??= rim(celled(new THREE.MeshLambertMaterial({ vertexColors: true, map: this.parts[k].o.material.map, color: this.parts[k].o.material.color, normalMap: map, normalScale: new THREE.Vector2(.55, .55) })));
+      for (const [k, [g, mat, cast]] of Object.entries(detailed(cloth, { KIT, owl, blade: bladeGeo, LEN: BLADE.len, helmetMap: this.parts.helmet.o.material.map }))) { const c = this.parts[k]?.n || 1, m = mat || this.parts[k].o.material; if (mat?.isMeshStandardMaterial && !mat.userData.rim) { rim(mat); mat.userData.rim = true; } const o = new THREE.InstancedMesh(g, m, c * MAX); o.count = 0; o.frustumCulled = false; o.castShadow = !!cast; o.receiveShadow = k !== 'visor'; o.instanceMatrix.setUsage(THREE.DynamicDrawUsage); o.setColorAt(0, WHITE); let cell = null; if (this.parts[k]?.cell || mat?.userData.team) g.setAttribute('aCell', cell = new THREE.InstancedBufferAttribute(new Float32Array(c * MAX * 2), 2)); this.hd[k] = { o, n: c, cell, team: !!mat?.userData.team, slot: [] }; this.group.add(o); } }
+    for (const p of Object.values(this.parts)) if (p.q) { p.qm ??= new THREE.InstancedBufferAttribute(new Float32Array(p.n * MAX * 16), 16).setUsage(THREE.DynamicDrawUsage); p.q.instanceMatrix = p.qm; }
+  }
+  /** Choisit les joueurs proches de l'œil ; avec un peu d'hystérésis pour ne pas alterner. */
+  near(players) {
+    const d = players.map((p, i) => [i, p.human && !p.goalie ? 99 : Math.hypot(p.pos.x - this.eye.x, p.pos.z - this.eye.z) - (this.rank[i] ? 1 : 0)]).filter(a => a[1] < this.hdD).sort((a, b) => a[1] - b[1]).slice(0, this.hdN), key = d.map(a => a[0]).sort((a, b) => a - b).join(); if (key === this.key) return; this.key = key; this.rank = players.map((_, i) => d.some(a => a[0] === i)); const C = new THREE.Color();
+    for (const [k, h] of Object.entries(this.hd)) { let used = 0; h.slot = players.map((p, i) => !this.rank[i] ? -1 : (k === 'head' || k === 'eyes' ? !p.human : k === 'hair' ? !p.goalie : k === 'beard' ? !p.goalie && i % 3 !== 0 : GOALIE.includes(k) ? p.goalie : p.goalie ? !p.human && !SKATER.includes(k) : !p.human) ? used++ : -1); h.o.count = used * h.n; for (let a = 0; a < h.o.count; a++) h.o.setMatrixAt(a, ZERO);
+      players.forEach((p, i) => { const kit = KIT[p.team], ca = this.parts[k]?.cell, ls = this.parts[k]?.slot[i]; for (let j = 0; h.slot[i] >= 0 && j < h.n; j++) { const a = h.slot[i] * h.n + j; h.o.setColorAt(a, k === 'head' ? C.set(SKIN[(i * 5 + 1) % 4]) : k === 'hair' || k === 'beard' ? C.set(HAIR[(i * 5 + 1) % 4 === 2 ? 2 : i * 7 % 6]) : !h.team && k !== 'pants' && kit[k] ? C.set(kit[k]) : WHITE); if (h.team) h.cell.setXY(a, p.team / 2, 0); else if (h.cell) h.cell.setXY(a, ca.getX(ls * h.n + j), ca.getY(ls * h.n + j)); } }); h.o.instanceColor.needsUpdate = true; if (h.cell) h.cell.needsUpdate = true; }
+  }
+  roster(players) { this.key = '';
     const C = new THREE.Color(); for (const { o, n } of Object.values(this.parts)) for (let i = 0; i < n * MAX; i++) o.setMatrixAt(i, ZERO); for (let i = 0; i < MAX * 3 + 1; i++) this.shadow.setMatrixAt(i, ZERO);
     for (const [k, P] of Object.entries(this.parts)) { P.used = 0; P.slot = players.map(p => (GOALIE.includes(k) ? p.goalie : p.goalie ? !p.human && !SKATER.includes(k) : !p.human) ? P.used++ : -1); }
     let drawn = false; players.forEach((p, i) => {
@@ -163,7 +177,7 @@ export class Squad {
     });
     if (drawn) this.jt.needsUpdate = true; for (const { o, n, q, cell, used } of Object.values(this.parts)) { o.count = n * used; if (q) q.count = n * used; o.instanceColor.needsUpdate = true; if (cell) cell.needsUpdate = true; }
   }
-  put(k, i, j, m) { const p = this.parts[k], s = p.slot[i]; if (s >= 0) p.o.setMatrixAt(s * p.n + j, m); }
+  put(k, i, j, m) { const p = this.parts[k], s = p ? p.slot[i] : -1, h = this.hdN ? this.hd[k] : null, r = h ? h.slot[i] : -1; if (s >= 0) { p.o.setMatrixAt(s * p.n + j, r >= 0 ? ZERO : m); if (this.hdN && p.qm) m.toArray(p.qm.array, (s * p.n + j) * 16); } if (r >= 0) h.o.setMatrixAt(r * h.n + j, m); }
   /** Segment A→B ; pour les pièces unitaires la longueur est mise à l'échelle sur Y. */
   seg(k, i, j, A, B, hint, scale = true) {
     Y.subVectors(B, A); const l = Y.length() || 1e-4; Y.divideScalar(l); Z.copy(hint).addScaledVector(Y, -hint.dot(Y)); if (Z.lengthSq() < 1e-5) Z.set(0, 0, 1).addScaledVector(Y, -Y.z); Z.normalize(); X.crossVectors(Y, Z);
@@ -174,10 +188,15 @@ export class Squad {
     const x = (l1 * l1 - l2 * l2 + l * l) / (2 * l || 1), h = Math.sqrt(Math.max(0, l1 * l1 - x * x)), q = v().copy(pole).addScaledVector(d, -pole.dot(d)).normalize(); return v().copy(A).addScaledVector(d, x).addScaledVector(q, h);
   }
   update(players, puck, humanView) {
+    if (this.hdN) this.near(players);
     players.forEach((p, i) => { pi = 0; p.goalie ? this.goalie(p, i, humanView) : p.human ? this.ghost(p, i) : this.skater(p, i); const s = p.goalie ? 1.3 : 1.05; M.makeScale(s, 1, s).setPosition(p.pos.x, .006, p.pos.z); this.shadow.setMatrixAt(i, M); for (let j = 0; j < 2; j++) { const a = p.caps[j].A, k = (p.goalie ? .42 : .3) / (1 + Math.max(0, a.y - .06) * 9); M.makeScale(k, 1, k * 1.25).setPosition(a.x, .007, a.z); this.shadow.setMatrixAt(MAX + 1 + i * 2 + j, p.human && !p.goalie ? ZERO : M); } });
     const s = Math.max(.08, .1 + puck.y * .12); M.makeScale(s, 1, s).setPosition(puck.x, .008, puck.z); this.shadow.setMatrixAt(MAX, M);
-    for (const { o } of Object.values(this.parts)) o.instanceMatrix.needsUpdate = true; this.shadow.instanceMatrix.needsUpdate = true;
+    for (const { o, qm } of Object.values(this.parts)) { o.instanceMatrix.needsUpdate = true; if (this.hdN && qm) qm.needsUpdate = true; } if (this.hdN) for (const { o } of Object.values(this.hd)) o.instanceMatrix.needsUpdate = true; this.shadow.instanceMatrix.needsUpdate = true;
   }
+  /** Matériau détaillé pour une pièce hors des lots : équipe locale, sans case par exemplaire. */
+  solo(k) { const m = this.hd[k].o.material; return (this.solos ??= {})[k] ??= rim(new THREE.MeshStandardMaterial({ map: m.map, roughness: m.roughness, vertexColors: true })); }
+  /** Ce joueur est-il affiché en haute définition ? Son épaule est alors plus basse, prise dans le chandail. */
+  sculpted(i) { return this.hdN > 0 && !!this.rank[i]; }
   ghost(p) { const { L } = this.basis(p); for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; p.caps[j].A.copy(L(s * .22, .06, .05)); p.caps[j].B.copy(L(s * .12, .8, .1)); } }
   basis(p, k = 1) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); const L = (x, y, z) => v(p.pos.x + k * (c * x + s * z), y * k, p.pos.z + k * (-s * x + c * z)); const D = (x, y, z) => v(c * x + s * z, y, -s * x + c * z); return { L, D }; }
   skater(p, i) {
@@ -200,7 +219,7 @@ export class Squad {
     const butt = v().copy(top).addScaledVector(sh, -.08), heel = v().copy(bl).addScaledVector(sh, -.02), low2 = v().copy(top).addScaledVector(sh, .48);
     this.seg('shaft', i, 0, heel, butt, D(side, 0, 0));
     X.copy(sh).setY(0).normalize(); X.addScaledVector(D(side, 0, -.2), .35).normalize(); Z.crossVectors(X, Y.set(0, 1, 0)).normalize(); M.makeBasis(X, Y, Z).setPosition(bl); this.put('blade', i, 0, M);
-    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(D(s * .25, .05, .03)), el = this.joint(sho, hand, .3 * K, .3 * K, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); this.put('glove', i, j, M); });
+    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(this.sculpted(i) ? D(s * .232, -.015, .02) : D(s * .25, .05, .03)), el = this.joint(sho, hand, .3 * K, .3 * K, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); this.put('glove', i, j, M); });
     p.caps[2].A.copy(hip); p.caps[2].B.copy(chest);
   }
   body(p, i, hip, chest, head, up, f, goalie) {
@@ -208,7 +227,7 @@ export class Squad {
     this.seg('torso', i, 0, base, top, back); this.seg('pants', i, 0, pb, pt, back);
     // la tête regarde la rondelle
     const look = v().copy(p.look).sub(head); look.y *= .6; look.normalize(); Z.copy(look).negate(); X.crossVectors(Y.set(0, 1, 0), Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(head);
-    if (goalie) { this.put('mask', i, 0, M); this.put('cage', i, 0, M); } else { this.put('head', i, 0, M); this.put('helmet', i, 0, M); this.put('visor', i, 0, M); }
+    if (goalie) { this.put('mask', i, 0, M); this.put('cage', i, 0, M); if (this.hdN) { M.scale(v(.93, .96, .96)); this.put('head', i, 0, M); this.put('eyes', i, 0, M); } } else { this.put('eyes', i, 0, M); this.put('hair', i, 0, M); this.put('beard', i, 0, M); this.put('head', i, 0, M); this.put('helmet', i, 0, M); this.put('visor', i, 0, M); }
   }
   goalie(p, i) {
     const { L, D } = this.basis(p), f = D(0, 0, -1), b = p.fly, side = p.shoots;
@@ -226,9 +245,9 @@ export class Squad {
     if (!p.human) {
       this.body(p, i, hip, chest, head, up, f, true);
       gl.copy(L(p.glove.x, p.glove.y, p.glove.z)); bk.copy(L(p.block.x, p.block.y, p.block.z));
-      [[-side, gl], [side, bk]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(D(s * .26, .06, .03)), h2 = v().copy(hand), el = this.joint(sho, h2, .33, .33, D(s, -.8, .4)); hand.copy(h2); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, h2, f); });
+      [[-side, gl], [side, bk]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(this.sculpted(i) ? D(s * .24, -.01, .02) : D(s * .26, .06, .03)), h2 = v().copy(hand), pole = D(s, -.8, .4); let el = this.joint(sho, h2, .33, .33, pole); hand.copy(h2); if (!j && this.sculpted(i)) { h2.add(D(0, -.15, .15)); el = this.joint(sho, h2, .33, .33, pole); } this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, h2, f); });
       M.makeBasis(X.copy(D(1, 0, 0)), Y.set(0, 1, 0), Z.copy(D(0, 0, 1))).setPosition(bk); this.put('blocker', i, 0, M);
-      const heel = L(side * .16, .0, -.42); this.seg('shaft', i, 0, heel, v().copy(bk).add(D(side * .02, .22, 0)), D(1, 0, 0)); X.copy(D(-side, 0, -.05)).normalize(); Z.crossVectors(X, Y.set(0, 1, 0)); M.makeBasis(X, Y, Z).setPosition(heel); this.put('gblade', i, 0, M); cap[6].A.copy(heel).setY(.05); cap[6].B.copy(L(-side * .22, .05, -.42));
+      const heel = L(side * .16, .0, -.42); this.seg('shaft', i, 0, heel, v().copy(bk).add(D(side * .02, .22, 0)), D(1, 0, 0)); X.copy(D(-side, 0, -.05)).normalize(); Z.crossVectors(X, Y.set(0, 1, 0)); M.makeBasis(X, Y, Z).setPosition(heel); this.put('gblade', i, 0, M); if (this.sculpted(i)) { const d = v().copy(bk).add(D(side * .02, .22, 0)).sub(heel), n = d.length(); this.seg('paddle', i, 0, heel, v().copy(heel).addScaledVector(d, Math.min(.62, n - .1) / n), f); } cap[6].A.copy(heel).setY(.05); cap[6].B.copy(L(-side * .22, .05, -.42));
     } else { cap[6].A.set(0, -9, 0); cap[6].B.set(0, -9, 0); }
     if (!p.human || p.hasGlove) { M.makeBasis(X.copy(D(-side, 0, 0)), Y.set(0, 1, 0), Z.copy(D(0, 0, side < 0 ? -1 : 1))); if (M.determinant() < 0) M.makeBasis(X.copy(D(1, 0, 0)), Y, Z.copy(D(0, 0, 1))); M.setPosition(gl); this.put('trapper', i, 0, M); }
     cap[3].A.copy(gl); cap[3].B.copy(gl); cap[4].A.copy(bk).add(D(0, -.14, 0)); cap[4].B.copy(bk).add(D(0, .12, 0));

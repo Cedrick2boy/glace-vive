@@ -3,7 +3,7 @@ import * as THREE from 'three';
 
 const V4 = THREE.Vector4;
 /** Valeurs partagées par tous les matériaux modifiés. */
-export const U = { uEye: { value: new THREE.Vector3(0, 1.7, 0) }, uC: { value: new THREE.Vector2() }, uSpot: { value: [new V4(), new V4()] }, uLamp: { value: new V4() }, uRef: { value: 1 } };
+export const U = { uEye: { value: new THREE.Vector3(0, 1.7, 0) }, uC: { value: new THREE.Vector2() }, uSpot: { value: [new V4(), new V4()] }, uLamp: { value: new V4() }, uRef: { value: 1 }, uDim: { value: 1 }, uUltra: { value: 0 }, uTr: { value: 1 }, uTrail: { value: null } };
 
 // ---------- textures ----------
 export const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
@@ -54,6 +54,11 @@ export function mirrorMat(map = null, color = '#ffffff', o = {}, cell = false) {
   });
 }
 
+/** Liseré de lumière des projecteurs sur les contours ; actif en « Ultra belle » seulement. */
+export function rim(m) {
+  const f = m.onBeforeCompile, k = m.customProgramCacheKey(); m.onBeforeCompile = (s, r) => { f.call(m, s, r); Object.assign(s.uniforms, { uUltra: U.uUltra, uDim: U.uDim }); s.fragmentShader = 'uniform float uUltra, uDim;\n' + s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nif (uUltra > 0.) { float rm = pow(1. - clamp(dot(normal, normalize(vViewPosition)), 0., 1.), 3.2), hi = smoothstep(-.35, .9, dot(normal, viewMatrix[1].xyz)); totalEmissiveRadiance += (diffuseColor.rgb * .9 + .1) * vec3(.85, .95, 1.1) * rm * hi * .75 * uDim; }'); }; m.customProgramCacheKey = () => k + 'lisere'; return m;
+}
+
 // ---------- ombres douces ----------
 // Quatre coins et le centre suffisent hors de la pénombre ; le filtre complet ne tourne que sur les bords.
 THREE.ShaderChunk.shadowmap_pars_fragment = THREE.ShaderChunk.shadowmap_pars_fragment.replace('float getShadow(', `float getShadow( sampler2D m, vec2 sz, float k, float bias, float r, vec4 c ) {
@@ -80,14 +85,14 @@ export class Sun {
 // ---------- qualité ----------
 const KEY = 'glace-vive-rendu-v1';
 /**
- * Niveau : 3 = tout, 2 = reflets des bandes seulement, 1 = sans reflets ni ombres portées (les ombres de contact restent).
+ * Niveau : 4 = ultra (jamais choisi seul), 3 = tout, 2 = reflets des bandes seulement, 1 = sans reflets ni ombres portées (les ombres de contact restent).
  * Dans le casque, essaie d'abord 72 images par seconde.
  * Descend quand la cadence chute, sans recompiler de shader (donc sans à-coup). Remonte prudemment à l'écran seulement.
  */
 export class Quality {
   constructor(renderer, apply) { this.r = renderer; this.apply = apply; this.xr = false; this.level = 3; this.avg = 0; this.bad = this.good = this.wait = 0; this.ratio = this.max = Math.min(globalThis.devicePixelRatio || 1, 2); try { this.cap = +localStorage.getItem(KEY) || 3; } catch { this.cap = 3; } }
-  start(xr, mode) { this.xr = xr; this.mode = mode; this.level = mode === 'fluide' ? 1 : xr && mode === 'auto' ? this.cap : 3; this.ratio = this.max; this.target = 1 / 60; this.wait = 4; this.bad = this.good = 0; this.set(); }
-  set() { if (this.xr) this.r.xr.setFoveation([0, 1, .7, .4][this.level]); else if (this.r.getPixelRatio() !== this.ratio) { this.r.setPixelRatio(this.ratio); } this.apply(this.level, this.xr); }
+  start(xr, mode) { this.xr = xr; this.mode = mode; this.level = mode === 'fluide' ? 1 : mode === 'ultra' ? 4 : xr && mode === 'auto' ? this.cap : 3; this.ratio = this.max; this.target = 1 / 60; this.wait = 4; this.bad = this.good = 0; this.set(); }
+  set() { if (this.xr) this.r.xr.setFoveation([0, 1, .7, .4, .15][this.level]); else if (this.r.getPixelRatio() !== this.ratio) { this.r.setPixelRatio(this.ratio); } this.apply(this.level, this.xr); }
   /** dt : durée réelle de l'image (s). */
   tick(dt) {
     if (this.mode !== 'auto' || dt > .25) return; if ((this.wait -= dt) > 0) { this.avg = dt; return; } this.avg += (dt - this.avg) * .04;

@@ -26,7 +26,7 @@ export class Game {
 
   /** o : {role:'att'|'def'|'gar'|null, mode:'match'|'drill', size:3|5, level, minutes, shoots} */
   start(o) {
-    setNet(o.net || 1); this.o = o; this.lv = LEVELS[o.level]; this.players.length = 0; this.score = [0, 0]; this.aiShots = [0, 0]; this.period = 1; this.clock = (o.minutes || 3) * 60; this.stats = { shots: 0, goals: 0, saves: 0, against: 0, steals: 0, best: 0, tries: 0, wins: 0, passes: 0 }; this.over = false; this.lamp = 0; this.call = 0; this.line = '';
+    setNet(o.net || 1); this.o = o; this.lv = LEVELS[o.level]; this.players.length = 0; this.score = [0, 0]; this.aiShots = [0, 0]; this.period = 1; this.clock = (o.minutes || 3) * 60; this.stats = { shots: 0, goals: 0, saves: 0, against: 0, steals: 0, best: 0, tries: 0, wins: 0, passes: 0 }; this.over = false; this.full = this.clock; this.start0 = (this.start0 || 0) + 1; this.lamp = 0; this.call = 0; this.line = '';
     const hr = { att: 'C', def: 'LD', gar: 'G' }[o.role];
     if (o.mode === 'match') { const R = o.size === 5 ? ['C', 'LW', 'RW', 'LD', 'RD', 'G'] : ['C', 'LW', 'LD', 'G']; for (const t of [0, 1]) for (const r of R) this.mk(t, r, t === 0 && r === hr); }
     else if (o.mode === 'solo') this.mk(0, 'C', true);

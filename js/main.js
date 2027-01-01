@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Rink } from './rink.js';
 import { Squad, bladeGeo, sweep, gloveGeo, blockerGeo } from './players.js';
 import { Quality, mirrorMat } from './gfx.js';
+import { Fx } from './fx.js';
 import { Game, LEVELS } from './game.js';
 import { Sound } from './audio.js';
 import { Hud } from './hud.js';
@@ -23,7 +24,7 @@ const ROWS = [
   ['Lancer', 'shoots', [[-1, 'Gauche'], [1, 'Droite']]],
   ['But', 'net', [[1, 'Officiel'], [1.15, 'Grand']]],
   ['Patiner', 'skate', [['joy', 'Joystick'], ['lean', 'En se penchant']]],
-  ['Image', 'gfx', [['auto', 'Auto'], ['beau', 'Belle'], ['fluide', 'Fluide']]]
+  ['Image', 'gfx', [['auto', 'Auto'], ['ultra', 'Ultra belle'], ['beau', 'Belle'], ['fluide', 'Fluide']]]
 ];
 const isG = () => opt.role === 'gar' && opt.mode !== 'solo';
 // hauteur ajoutée au joueur (m). Avec un vrai bâton attaché, le plancher réel doit rester la glace.
@@ -36,7 +37,8 @@ renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.shadowMap.e
 const scene = new THREE.Scene(), bg = scene.background = new THREE.Color('#131a22'), camera = new THREE.PerspectiveCamera(68, 1, .05, 120), rig = new THREE.Group(); rig.add(camera); scene.add(rig);
 const rink = new Rink(renderer, scene), squad = new Squad(scene, rink.shadowTex, rink.mirrorLive), snd = new Sound(), hud = new Hud(scene, camera);
 
-const gfx = new Quality(renderer, (l, xr) => rink.quality(l, xr)); gfx.start(false, opt.gfx);
+let ownGear = null; // équipement détaillé des mains du joueur
+const fx = new Fx(renderer, scene, rink), gfx = new Quality(renderer, (l, xr) => { rink.quality(l, xr); fx.quality(l); const n = l > 3 ? 4 : 0; if (squad.hdN !== n) squad.detail(n, 11); ownGear?.(n > 0); }); gfx.start(false, opt.gfx);
 
 // ---------- bâton et gants du joueur ----------
 const own = new THREE.Group(); scene.add(own); own.visible = false;
@@ -63,13 +65,14 @@ function neck(up, sc) {
   oNeck.geometry.dispose(); oNeck.geometry = sweep(rings); 
 }
 const gloveM = M({ color: '#21407e', vertexColors: true, roughness: .62 }), gg = gloveGeo(), oG1 = part(gg, gloveM), oG2 = part(gg, gloveM), oBlock = part(blockerGeo(), M({ vertexColors: true, roughness: .42 }));
+{ const light = [[oG1, 'glove'], [oG2, 'glove'], [oBlock, 'blocker']].map(([o, k]) => [o, k, o.geometry, o.material]); ownGear = on => { for (const [o, k, g, m] of light) { const h = on ? squad.hd[k].o : null; o.geometry = h ? h.geometry : g; o.material = h ? squad.solo(k) : m; } }; ownGear(squad.hdN > 0); }
 // reflet du bâton dans la glace
 const ownMirror = new THREE.Group(); rink.mirrorLive.add(ownMirror); const twins = [[oBlade, '#1b1d21'], [oBladeL, '#1b1d21'], [oShaft, '#24262b'], [oNeck, '#17191d'], [oG1, '#21407e'], [oG2, '#21407e']].map(([o, c]) => { const t = new THREE.Mesh(o.geometry, mirrorMat(null, c, { side: THREE.DoubleSide })); t.matrixAutoUpdate = false; t.matrix = o.matrix; ownMirror.add(t); return [o, t]; });
 
 let demo = true, paused = false, inXR = false, ar = false, calib = loadCalibration(), cal = null, helper = false;
 const buzz = { stick: null, glove: null };
 const game = new Game({
-  roster: p => squad.roster(p), sound: (n, p, k) => { if (!demo) snd.play(n, p, k); },
+  roster: p => squad.roster(p), sound: (n, p, k) => { fx.event(n, p, k); if (!demo) snd.play(n, p, k); },
   msg: (a, b, d) => { if (demo) return; hud.msg(a, b, d); const m = $('msg'); m.firstElementChild.textContent = a; m.lastElementChild.textContent = b || ''; m.classList.add('on'); clearTimeout(m.t); m.t = setTimeout(() => m.classList.remove('on'), d * 1000); },
   haptic: (k, ms, who) => { for (const w of who === 'both' || (who === 'stick' && duoOn) ? ['stick', 'glove'] : [who]) { const a = buzz[w]?.gamepad?.hapticActuators?.[0]; a?.pulse?.(clamp(k, 0, 1), ms); } },
   speed: v => { const t = `${Math.round(v)} km/h`; radar = [t, 3]; }, place: (p, y) => place(p, y), over: () => setTimeout(() => { if (!demo && game.over) pause(); }, 5000)
@@ -106,7 +109,7 @@ function choose(id) {
   else if (id === 'cal:grab') { calib = null; clearCalibration(); opt.grab = true; loose.serve(headL, yawL, lift()); save(); syncPage(); snd.play('tap', head, 1); }
   else if (id === 'cal:duo') { if (!opt.grab) duo.reset(); opt.grab = false; calib = null; clearCalibration(); save(); syncPage(); snd.play('tap', head, 1); }
   else if (k === 'cal') { cal = new Calibrator(v === 'real'); hud.closeMenu(); } else if (k === 'exit') renderer.xr.getSession()?.end();
-  else { const r = ROWS.find(r => r[1] === k); opt[k] = r[2].find(o => String(o[0]) === v)[0]; save(); syncPage(); if (k === 'gfx') { if (v !== 'fluide') gfx.cap = 3; gfx.start(inXR, v); } }
+  else { const r = ROWS.find(r => r[1] === k); opt[k] = r[2].find(o => String(o[0]) === v)[0]; save(); syncPage(); if (k === 'gfx') { if (v !== 'fluide') gfx.cap = 3; gfx.start(inXR, v); if (inXR && (v === 'ultra' || v === 'beau')) hud.msg('Image : ' + (v === 'ultra' ? 'Ultra belle' : 'Belle'), 'Netteté complète à ta prochaine entrée en VR', 3); } }
 }
 function drawMenu() {
   const c = seen;
@@ -265,7 +268,8 @@ function tick(now, frame) {
   if (live) { t1.subVectors(p.pos, head).setY(0); const a = Math.atan2(-t1.x, -t1.z), d = Math.atan2(Math.sin(a - me.yaw), Math.cos(a - me.yaw)); hud.arrow.visible = Math.abs(d) > .7 && t1.length() > 1.5; if (hud.arrow.visible) { hud.arrow.position.set(head.x - Math.sin(me.yaw + clamp(d, -.6, .6)) * 1.5, .013, head.z - Math.cos(me.yaw + clamp(d, -.6, .6)) * 1.5); hud.arrow.rotation.y = a; } } else hud.arrow.visible = false;
   hud.update(dt, head, me.yaw, inXR); if (!demo && snd.ctx) { snd.listener(head, dir); snd.mood(game.excite, vel.length(), dt); }
   // zone ombrée : autour du joueur, un peu devant lui
-  if (!ar) { squad.update(game.players, p.pos); if (demo && !inXR) { eye.setFromMatrixPosition(camera.matrixWorld); focus.set(clamp(p.pos.x, -5, 5), 0, demoA); } else { eye.copy(head); focus.set(head.x - Math.sin(me.yaw) * 3, 0, head.z - Math.cos(me.yaw) * 3); } rink.update(clock, game.excite, game.lamp, eye, focus); }
+  if (!ar) { squad.eye.setFromMatrixPosition(camera.matrixWorld); squad.update(game.players, p.pos); if (demo && !inXR) { eye.setFromMatrixPosition(camera.matrixWorld); focus.set(clamp(p.pos.x, -5, 5), 0, demoA); } else { eye.copy(head); focus.set(head.x - Math.sin(me.yaw) * 3, 0, head.z - Math.cos(me.yaw) * 3); } const fresh = game.t0 !== game.period + ':' + game.start0; if (fresh) { game.t0 = game.period + ':' + game.start0; fx.resurface(); }
+    rink.calm = !demo && opt.mode === 'drill'; rink.update(clock, game.excite, game.lamp, eye, focus, !demo && opt.mode === 'match' && game.period === 1 && game.state === 'faceoff' && game.score[0] + game.score[1] === 0 && game.clock > game.full - .01); fx.update(clock, demo || live ? dt : 0, game.players, { lamp: rink.calm ? 0 : game.lamp, excite: game.excite, eye, h: xr ? renderer.xr.getCamera().cameras[0]?.viewport?.w || 1800 : renderer.domElement.height }); }
   renderer.render(scene, camera);
 }
 function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
@@ -278,7 +282,7 @@ async function enter(kind) {
     const s = await navigator.xr.requestSession(kind, { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }); ar = kind === 'immersive-ar'; inXR = true; hud.vig.visible = false; if (ar) { scene.background = null; rink.group.visible = squad.group.visible = false; }
     s.addEventListener('end', () => { inXR = false; ar = false; cal = null; calTxt = ''; hud.closeMenu(); hud.ring.visible = hud.dot.visible = hud.vig.visible = false; hud.toast.visible = false; scene.background = bg; rink.group.visible = squad.group.visible = true; camera.position.set(0, 1.7, 0); camera.quaternion.identity(); startDemo(); gfx.start(false, opt.gfx); size(); syncPage(); });
     s.addEventListener('visibilitychange', () => { if (s.visibilityState !== 'visible' && !demo) pause(); });
-    renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(opt.gfx === 'beau' ? 1.25 : 1); await renderer.xr.setSession(s); gfx.start(true, opt.gfx); demo = true; startDemo(); setTimeout(() => { if (!inXR) return; place(new V3(0, 0, ar ? 0 : 9), 0); recenter(); hud.openMenu(head, me.yaw); }, 600);
+    renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(opt.gfx === 'ultra' ? 1.45 : opt.gfx === 'beau' ? 1.25 : 1); await renderer.xr.setSession(s); gfx.start(true, opt.gfx); demo = true; startDemo(); setTimeout(() => { if (!inXR) return; place(new V3(0, 0, ar ? 0 : 9), 0); recenter(); hud.openMenu(head, me.yaw); }, 600);
   } catch (e) { inXR = ar = false; $('vrnote').textContent = 'Le casque a refusé la session : ' + (e.message || e.name); }
 }
 const can = async k => { try { return !!(await navigator.xr?.isSessionSupported(k)); } catch { return false; } };
@@ -291,4 +295,4 @@ $('opts').addEventListener('change', e => choose(`${e.target.name}:${e.target.va
 function drawScore() { const s = game.stats; $('ptitle').textContent = game.over ? 'Match terminé' : 'Pause'; $('pstats').textContent = opt.mode === 'match' ? `${game.score[0]} à ${game.score[1]}. ` + (isG() ? `${s.saves} arrêts.` : `${s.goals} buts, ${s.shots} tirs cadrés, ${s.steals} rondelles volées.`) + (s.best ? ` Meilleur tir : ${Math.round(s.best * 3.6)} km/h.` : '') : game.line; $('cont').textContent = game.over ? 'Rejouer' : 'Continuer'; }
 function syncPage() { for (const [, k] of ROWS) { const r = $(`${k}-${opt[k]}`); if (r) r.checked = true; } $('stickst').textContent = calib ? (calib.real ? `Vrai bâton calibré, précision ${Math.round(calib.rms * 1000)} mm.` : '') : 'Bâton tenu avec les deux manettes, ou attache-en une à ton vrai bâton.'; }
 syncPage(); document.body.classList.add('ready');
-window.__gv = { loose, gfx, rink, duo, squad, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };
+window.__gv = { loose, fx, gfx, rink, duo, squad, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };

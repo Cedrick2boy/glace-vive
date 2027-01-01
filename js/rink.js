@@ -69,17 +69,18 @@ function iceMaterial() {
   const m = new THREE.MeshLambertMaterial({ map: iceTexture(), color: new THREE.Color(1.42, 1.42, 1.42), transparent: true }); m.userData.u = { uDet: { value: iceDetail() } };
   return patch(m, 'glace', {
     vp: 'varying vec2 vIce;', vs: { '#include <begin_vertex>': 'vIce = position.xz;' },
-    fp: 'varying vec2 vIce; uniform sampler2D uDet; uniform vec4 uSpot[2]; uniform vec4 uLamp; uniform float uRef; vec3 dA;',
+    fp: 'varying vec2 vIce; uniform sampler2D uDet; uniform vec4 uSpot[2]; uniform vec4 uLamp; uniform float uRef, uDim, uTr; uniform sampler2D uTrail; vec3 dA;',
     fs: {
       '#include <map_fragment>': `float near0 = 1. / (1. + .035 * dot(vViewPosition, vViewPosition)); vec3 d1 = texture2D(uDet, vIce * .36).rgb, d2 = uRef > 0. ? texture2D(uDet, vIce.yx * .113 + .37).rgb : vec3(.5, .5, .1); dA = vec3((d1.xy - .5) * near0 + (d2.xy - .5) * .35, d1.b * (.35 + .65 * near0) + d2.b * .5);
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.25, 1.32, 1.4), clamp(dA.z * .3, 0., .45));`,
+        float tr = uTr > 0. ? texture2D(uTrail, vIce / vec2(25.9, 60.96) + .5).r * (.12 + .88 * near0) : 0.; dA.z += tr;
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.25, 1.32, 1.4), clamp(dA.z * .3, 0., .45)); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.3, 1.36, 1.42), min(1., tr * 1.15) * .8);`,
       // reflet des projecteurs : rayon réfléchi jusqu'au plan du plafond, puis distance à la lampe la plus proche
       '#include <emissivemap_fragment>': `vec3 wn = normalize(vec3(dA.x * .3, 1., dA.y * .3)), toP = vec3(vIce.x, 0., vIce.y) - cameraPosition, rd = reflect(normalize(toP), wn); float cz = clamp(-normalize(toP).y, 0., 1.), fz = pow(1. - cz, 3.);
         vec2 hit = vIce + rd.xz / max(rd.y, .03) * 11.5; float gx = min(abs(abs(hit.x) - 4.6), abs(abs(hit.x) - 11.)), gz = abs(fract(hit.y / 7. + .5) - .5) * 7., sp = 1. + 2.5 * fz;
-        float li = uRef <= 0. ? .05 : exp(-(gx * gx * .55 + gz * gz * 1.1) / sp) / sp * step(abs(hit.y), 39.) + .05; totalEmissiveRadiance += vec3(1., .97, .9) * li * (.1 + 1.7 * fz) * (1. - .5 * clamp(dA.z, 0., 1.));
+        float li = uRef <= 0. ? .05 : exp(-(gx * gx * .55 + gz * gz * 1.1) / sp) / sp * step(abs(hit.y), 39.) + .05; totalEmissiveRadiance += vec3(1., .97, .9) * li * uDim * (.1 + 1.7 * fz) * (1. - .5 * clamp(dA.z, 0., 1.));
         diffuseColor.a = 1. - uRef * (.07 + .48 * fz) * (1. - .5 * clamp(dA.z, 0., 1.));
         for (int i = 0; i < 2; i++) { float q = distance(vIce, uSpot[i].xy) / 3.4; totalEmissiveRadiance += (i == 0 ? vec3(1., .16, .2) : vec3(.25, .5, 1.)) * uSpot[i].w * smoothstep(1., .55, q) * .5; }
-        totalEmissiveRadiance += diffuseColor.rgb * vec3(.15, .165, .18); vec2 l = vIce - uLamp.xy; totalEmissiveRadiance += vec3(1., .04, .07) * uLamp.w / (1. + dot(l, l) * .05);`
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(.15, .165, .18) * uDim; vec2 l = vIce - uLamp.xy; totalEmissiveRadiance += vec3(1., .04, .07) * uLamp.w / (1. + dot(l, l) * .05);`
     }
   });
 }
@@ -140,6 +141,11 @@ function envMap(renderer) {
   const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromScene(s, .04); pm.dispose(); return rt.texture;
 }
 
+/** Filet qui se gonfle à l'impact puis oscille. uHit : point (repère du but) et force ; uHt : temps écoulé. */
+function netMat(map) {
+  const m = new THREE.MeshLambertMaterial({ map, vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false }); m.userData.u = { uHit: { value: new THREE.Vector4() }, uHt: { value: 9 } };
+  return patch(m, 'filet', { vp: 'uniform vec4 uHit; uniform float uHt;', vs: { '#include <begin_vertex>': 'if (uHt < 3.) { vec3 hd = position - uHit.xyz; float hq = dot(hd, hd), ring = exp(-hq * 5.) + .25 * exp(-hq * .7) * sin(6. * sqrt(hq) - uHt * 16.); transformed += normalize(position - vec3(0., .45, .1)) * uHit.w * ring * exp(-uHt * 2.6) * cos(uHt * 13.) * smoothstep(0., .05, uHt) * color.r; }' } });
+}
 export class Rink {
   constructor(renderer, scene) {
     this.group = new THREE.Group(); scene.add(this.group);
@@ -175,11 +181,11 @@ export class Rink {
     for (const x of [-w, w]) { const e = new THREE.SphereGeometry(NET.post * 1.02, 16, 10); e.translate(x, h, 0); tubes.push(tint(e, R0)); tube([x, .03, 0], [x, .03, .95], .022, WH); tube([x, h, 0], [x, h, .5], .02, WH); tube([x, h, .5], [x, .03, .95], .02, WH); }
     tube([-w, .03, .95], [w, .03, .95], .025, WH); tube([-w, h, .5], [w, h, .5], .02, WH);
     for (const x of [-.5, .5]) { const b = rbox(.72, .16, .05, .02, x * w, .09, .9); tubes.push(tint(b, '#f4f6f7', (x, y) => .6 + .4 * Math.min(1, y / .1))); }
-    const cg2 = mergeGeometries(tubes), cm = std({ vertexColors: true, roughness: .22, metalness: .15, envMapIntensity: 1.3 }), ng = netGeo(), nm = new THREE.MeshLambertMaterial({ map: netTexture(), vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false }), mm = mirrorMat(null, '#ffffff', { vertexColors: true });
+    const cg2 = mergeGeometries(tubes), cm = std({ vertexColors: true, roughness: .22, metalness: .15, envMapIntensity: 1.3 }), ng = netGeo(), nt = netTexture(), mm = mirrorMat(null, '#ffffff', { vertexColors: true });
     this.goals = [1, -1].map(s => {
-      const at = (o, parent) => { o.position.z = s * RINK.goal; if (s < 0) o.rotation.y = Math.PI; parent.add(o); return o; }, cage = at(new THREE.Mesh(cg2, cm), this.group), net = new THREE.Mesh(ng, nm); cage.castShadow = cage.receiveShadow = true; cage.add(net); net.renderOrder = 1; const twin = at(new THREE.Mesh(cg2, mm), this.mirror);
+      const at = (o, parent) => { o.position.z = s * RINK.goal; if (s < 0) o.rotation.y = Math.PI; parent.add(o); return o; }, cage = at(new THREE.Mesh(cg2, cm), this.group), net = new THREE.Mesh(ng, netMat(nt)); cage.castShadow = cage.receiveShadow = true; cage.add(net); net.renderOrder = 1; const twin = at(new THREE.Mesh(cg2, mm), this.mirror);
       const lp = mergeGeometries([new THREE.SphereGeometry(.16, 20, 12), new THREE.CylinderGeometry(.18, .2, .1, 20).translate(0, -.15, 0)]), lamp = add(lp, new THREE.MeshBasicMaterial({ color: '#4a0b12' })); lamp.position.set(0, RINK.glass + .22, s * (RINK.hl + .1));
-      return { lamp: lamp.material, cage, twin };
+      return { lamp: lamp.material, cage, twin, hit: net.material.userData.u };
     });
     this.stands(std);
     this.board(std);
@@ -200,7 +206,7 @@ export class Rink {
     tier(9, 1.6, .9, 1); tier(4, 11.4, 7.7, .62);
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(idx);
     const concrete = paint(512, 256, (g, w, h) => { g.fillStyle = '#566473'; g.fillRect(0, 0, w, h); for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(${i % 2 ? '255,255,255' : '10,16,24'},.05)`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 20 + Math.random() * 60, 8 + Math.random() * 30, 0, 0, 7); g.fill(); } grain(g, 0, 0, w, h, 9000, .1); g.fillStyle = 'rgba(0,0,0,.3)'; g.fillRect(0, 0, 3, h); g.fillStyle = '#e6c12e'; g.fillRect(0, h * .5 - 5, w, 5); }, { wrap: true });
-    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: concrete, color: '#9fb0c0', vertexColors: true, side: THREE.DoubleSide })));
+    const cm = this.concrete = new THREE.MeshBasicMaterial({ map: concrete, color: '#9fb0c0', vertexColors: true, side: THREE.DoubleSide }); g.add(new THREE.Mesh(geo, cm)); cm.userData.c = cm.color.clone(); this.stand2 = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: '#1c232b', vertexColors: true, side: THREE.DoubleSide })); this.stand2.visible = false; this.mirror.add(this.stand2);
     // mur du fond, puis anneau DEL qui défile
     const back = paint(1024, 256, (g, w, h) => { g.fillStyle = grad(g, 0, 0, 0, h, [0, '#0b1119'], [.6, '#1b2733'], [1, '#0a0f16']); g.fillRect(0, 0, w, h); for (const x of [170, 682]) { g.fillStyle = grad(g, 0, 80, 0, h, [0, '#ffdf9e'], [1, '#8f6a34']); g.fillRect(x, 110, 84, 146); g.fillStyle = '#1b2733'; g.fillRect(x + 40, 110, 4, 146); g.fillStyle = '#c4122f'; g.fillRect(x - 6, 78, 96, 26); g.fillStyle = '#fff'; g.font = font(22); g.textAlign = 'center'; g.fillText('SECTION ' + (x > 500 ? 12 : 11), x + 42, 98); } }, { wrap: true });
     g.add(new THREE.Mesh(wall(outline(-10.15), 5.06, 6.9, 14), new THREE.MeshBasicMaterial({ map: back, side: THREE.DoubleSide })));
@@ -231,9 +237,10 @@ export class Rink {
     }, { aniso: 4 });
     const ge = new THREE.PlaneGeometry(.78, 1.17); ge.translate(0, .55, 0); const cell = new Float32Array(people.length * 2), m = this.crowd = new THREE.InstancedMesh(ge, new THREE.MeshBasicMaterial({ map, alphaTest: .35, alphaToCoverage: true, side: THREE.DoubleSide }), people.length), M = new THREE.Matrix4(), C = new THREE.Color();
     people.forEach((q, i) => { cell[i * 2] = Math.random() < .14 ? N - 1 : Math.floor(Math.random() * (N - 1)); cell[i * 2 + 1] = Math.random(); m.setMatrixAt(i, M.makeTranslation(q[0], q[1], q[2])); m.setColorAt(i, C.setScalar(q[3] * (.62 + .2 * Math.random()))); }); ge.setAttribute('aCell', new THREE.InstancedBufferAttribute(cell, 2)); m.frustumCulled = false; this.group.add(m);
-    patch(m.material, 'foule', { vp: 'attribute vec2 aCell; uniform vec3 uEye; uniform vec2 uC; float cheer;', vs: {
-      '#include <uv_vertex>': 'cheer = aCell.x < 14.5 ? step(aCell.y * .75 + .22, uC.y) : 0.; vMapUv = vec2((aCell.x + uv.x) / 16., (1. - cheer + uv.y) * .5);',
-      '#include <begin_vertex>': 'vec2 fd = normalize(uEye.xz - instanceMatrix[3].xz); transformed = vec3(position.x * fd.y, position.y + (aCell.x < 14.5 ? .012 + .16 * uC.y * cheer : 0.) * abs(sin(uC.x * (1.6 + 5. * uC.y) + aCell.y * 40.)), -position.x * fd.x);' } });
+    patch(m.material, 'foule', { vp: 'attribute vec2 aCell; uniform vec3 uEye; uniform vec2 uC; float cheer; varying vec3 vFl;', vs: {
+      '#include <uv_vertex>': 'cheer = aCell.x < 14.5 ? step(aCell.y * .75 + .22, uC.y) : 0.; vMapUv = vec2((aCell.x + uv.x) / 16., (1. - cheer + uv.y) * .5); vFl = vec3(uv, smoothstep(.45, .9, uC.y) * step(.9972, fract(sin(floor(uC.x * 8.) * 1.7 + aCell.y * 911.) * 43758.5)));',
+      '#include <begin_vertex>': 'vec2 fd = normalize(uEye.xz - instanceMatrix[3].xz); transformed = vec3(position.x * fd.y, position.y + (aCell.x < 14.5 ? .012 + .16 * uC.y * cheer : 0.) * abs(sin(uC.x * (1.6 + 5. * uC.y) + aCell.y * 40.)), -position.x * fd.x);' }, fp: 'varying vec3 vFl;', fs: { '#include <color_fragment>': 'diffuseColor.rgb += vFl.z * 5. * smoothstep(.22, .0, distance(vFl.xy, vec2(.5, .6)));' } }); // appareils photo
+    const mc = m.material.clone(); mc.onBeforeCompile = m.material.onBeforeCompile; mc.customProgramCacheKey = m.material.customProgramCacheKey; mc.color.setScalar(.2); this.crowd2 = new THREE.InstancedMesh(ge, mc, people.length); this.crowd2.instanceMatrix = m.instanceMatrix; this.crowd2.instanceColor = m.instanceColor; this.crowd2.frustumCulled = false; this.crowd2.visible = false; this.mirror.add(this.crowd2); // reflet dans la glace (ultra)
   }
   roof(std) {
     const g = this.group, M = new THREE.Matrix4(); let k = 0;
@@ -242,7 +249,7 @@ export class Rink {
     const lat = paint(512, 128, (g, w, h) => { g.lineCap = 'round'; for (const [c, o] of [['#1e2a36', 3], ['#7f93a5', 0]]) { g.strokeStyle = c; g.lineWidth = 12; g.beginPath(); g.moveTo(-9, 12 + o); g.lineTo(w + 9, 12 + o); g.moveTo(-9, h - 12 + o); g.lineTo(w + 9, h - 12 + o); g.stroke(); g.lineWidth = 7; for (let x = 0; x <= w; x += 128) { g.beginPath(); g.moveTo(x - 64, h - 12 + o); g.lineTo(x, 12 + o); g.lineTo(x + 64, h - 12 + o); g.stroke(); } } }, { wrap: true });
     const bg = new THREE.PlaneGeometry(58, 1.25), bu = bg.attributes.uv; for (let i = 0; i < bu.count; i++) bu.setX(i, bu.getX(i) * 11); const beam = new THREE.InstancedMesh(bg, new THREE.MeshBasicMaterial({ map: lat, color: '#a9b8c6', alphaTest: .4, alphaToCoverage: true, side: THREE.DoubleSide }), 14); for (let i = 0; i < 11; i++) beam.setMatrixAt(k++, M.makeTranslation(0, 12.5, -35 + i * 7)); for (const x of [-11, 0, 11]) beam.setMatrixAt(k++, new THREE.Matrix4().makeRotationY(Math.PI / 2).scale(new THREE.Vector3(1.4, 1, 1)).setPosition(x, 12.7, 0)); g.add(beam);
     // projecteurs : boîtier, lentille, halo
-    const spots = []; for (let i = 0; i < 11; i++) for (const x of [-11, -4.6, 4.6, 11]) spots.push([x, 11.5, -35 + i * 7]); const house = new THREE.InstancedMesh(rbox(1.75, .26, .75, .05, 0, .16, 0), std({ color: '#2a333d', roughness: .5, metalness: .5 }), 44), lens = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, .06, .6), new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.7), fog: false }), 44);
+    const spots = []; for (let i = 0; i < 11; i++) for (const x of [-11, -4.6, 4.6, 11]) spots.push([x, 11.5, -35 + i * 7]); const house = new THREE.InstancedMesh(rbox(1.75, .26, .75, .05, 0, .16, 0), std({ color: '#2a333d', roughness: .5, metalness: .5 }), 44), lens = new THREE.InstancedMesh(new THREE.BoxGeometry(1.6, .06, .6), this.lens = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 2.9, 2.7), fog: false }), 44);
     const hal = paint(128, 128, g => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(255,248,232,.55)'); r.addColorStop(.25, 'rgba(255,244,220,.16)'); r.addColorStop(1, 'rgba(255,240,210,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); }), halo = new THREE.InstancedMesh(new THREE.PlaneGeometry(4.6, 2.6), patch(new THREE.MeshBasicMaterial({ map: hal, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 'halo', { vs: { '#include <project_vertex>': 'mvPosition = modelViewMatrix * vec4(instanceMatrix[3].xyz, 1.); mvPosition.xy += position.xy; mvPosition.z += .6; gl_Position = projectionMatrix * mvPosition;' } }), 44);
     spots.forEach((s, i) => { M.makeTranslation(...s); house.setMatrixAt(i, M); lens.setMatrixAt(i, M); halo.setMatrixAt(i, M); }); this.halo = halo; halo.renderOrder = 4; halo.frustumCulled = false; g.add(house, lens, halo);
     // bannières en tissu : un seul maillage, atlas de trois
@@ -268,12 +275,17 @@ export class Rink {
     g.fillStyle = '#fff'; f(62, 600); g.fillText(line || '', 512, 448, 980); g.fillStyle = 'rgba(0,0,0,.22)'; for (let y = 0; y < 512; y += 4) g.fillRect(0, y, 1024, 1); this.bt.needsUpdate = true;
   }
   /** eye : position des yeux ; focus : centre de la zone ombrée ; celebrate : but de l'équipe du joueur. */
-  update(t, excite, lamp, eye, focus) {
+  /** Rondelle dans le filet : point d'impact gardé dans le repère du but. */
+  netHit(p, k) { const i = p.z > 0 ? 0 : 1, g = this.goals[i], a = Math.min(.34, .05 + k * .03), h = g.hit; if (h.uHt.value < .5 && h.uHit.value.w >= a) return; const s = i ? -1 : 1, w = g.cage.scale; h.uHit.value.set(p.x * s / w.x, p.y / w.y, (p.z - s * RINK.goal) * s / w.z, a); h.uHt.value = 0; }
+  /** show : présentation ou but, l'aréna s'assombrit pour les projecteurs. */
+  update(t, excite, lamp, eye, focus, intro = false) {
+    const dt = Math.min(.1, Math.max(0, t - (this.pt ?? t))); this.pt = t; for (const g of this.goals) g.hit.uHt.value += dt; const want = this.level > 1 && (intro || (lamp === -1 && excite > .55 && !this.calm)) ? .4 : 1, dm = U.uDim.value += (want - U.uDim.value) * (1 - Math.exp(-dt * (want < 1 ? 6 : 2)));
+    if (this.dm !== dm) { this.dm = dm; this.hemi.intensity = 1.15 * dm; this.sun.light.intensity = 2.5 * dm; this.scene.environmentIntensity = .55 * (.3 + .7 * dm); this.crowd.material.color.setScalar(.25 + .75 * dm); this.concrete.color.copy(this.concrete.userData.c).multiplyScalar(.2 + .8 * dm); this.lens.color.setRGB(3, 2.9, 2.7).multiplyScalar(dm * dm); this.halo.material.color.setScalar(dm * dm); }
     U.uC.value.set(t, excite); U.uEye.value.copy(eye); this.led.offset.x = t * .012; this.sun.follow(focus.x, focus.z); this.puck2.position.copy(this.puck.position); this.puck2.quaternion.copy(this.puck.quaternion);
-    const on = lamp && Math.sin(t * 14) > -.3, show = THREE.MathUtils.smoothstep(excite, .6, .95), [a, b] = U.uSpot.value; U.uLamp.value.set(0, lamp * RINK.goal || 0, 0, on ? .5 : 0); a.set(Math.sin(t * 1.3) * 8, Math.cos(t * .9) * 18, 0, show); b.set(Math.sin(t * 1.1 + 2) * 8, Math.cos(t * 1.2 + 1) * 18, 0, show);
+    const on = lamp && Math.sin(t * 14) > -.3, show = Math.max(THREE.MathUtils.smoothstep(excite, .6, .95), intro ? 1 : 0), [a, b] = U.uSpot.value; U.uLamp.value.set(0, lamp * RINK.goal || 0, 0, on ? .5 : 0); a.set(Math.sin(t * 1.3) * 8, Math.cos(t * .9) * 18, 0, show); b.set(Math.sin(t * 1.1 + 2) * 8, Math.cos(t * 1.2 + 1) * 18, 0, show);
     this.hemi.color.setRGB(.855 + (on ? .25 : 0), .92 - (on ? .2 : 0), 1 - (on ? .22 : 0));
     for (const g of this.goals) for (const o of [g.cage, g.twin]) o.scale.set(NET.k, NET.k, 1);
     this.goals.forEach((g, i) => g.lamp.color.set((lamp === (i ? -1 : 1)) && on ? '#ff1c36' : '#4a0b12'));
   }
-  quality(level, xr) { const s = this.sun.light.shadow; s.intensity = level > 1 ? .72 : 0; s.autoUpdate = level > 1; this.sun.size(xr ? 1024 : 2048, xr ? 7.5 : 12); this.mirrorLive.visible = level > 2; this.mirror.visible = level > 1; U.uRef.value = level > 1 ? 1 : 0; this.halo.visible = level > 1; }
+  quality(level, xr) { this.level = level; this.crowd2.visible = this.stand2.visible = level > 3; const s = this.sun.light.shadow; s.intensity = level > 1 ? .72 : 0; s.autoUpdate = level > 1; this.sun.size((xr ? 1024 : 2048) * (level > 3 ? 2 : 1), xr ? (level > 3 ? 11 : 7.5) : 12); this.mirrorLive.visible = level > 2; this.mirror.visible = level > 1; U.uRef.value = level > 1 ? 1 : 0; this.halo.visible = level > 1; }
 }
