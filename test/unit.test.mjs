@@ -91,3 +91,11 @@ test('mains immobiles : le bout du bâton ne tremble pas ; geste vif : il suit',
   console.log(`tremblement max : ${(brut * 1000).toFixed(1)} mm brut, ${(net * 1000).toFixed(1)} mm filtré`); assert.ok(net < brut * .6);
   let lag = 0; for (let i = 0; i < 30; i++) { const r = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), i / 72 * 8), b = low.clone().sub(top).applyQuaternion(r).add(top); T.update({ left: { p: top, q: r.clone().multiply(q) }, right: { p: b, q } }, false, M); lag = Math.max(lag, T.q.angleTo(r.clone().multiply(q).multiply(T.roll))); } console.log(`retard sur un tir : ${(lag / 8 * 1000).toFixed(1)} ms`); assert.ok(lag / 8 < .006);
 });
+
+test('qualité adaptative : descend quand ça rame, reste nette quand ça tourne, retient le casque lent', async () => {
+  const { Quality } = await import('../js/gfx.js'); let ratio = 2, rate = 90; const mem = {}; globalThis.localStorage ??= { getItem: k => mem[k] ?? null, setItem: (k, v) => { mem[k] = String(v); } }; globalThis.devicePixelRatio = 2;
+  const ses = { get frameRate() { return rate; }, supportedFrameRates: [72, 90], updateTargetFrameRate: async r => { rate = r; } }, r = { getPixelRatio: () => ratio, setPixelRatio: v => { ratio = v; }, xr: { setFoveation() {}, getSession: () => ses } }, levels = [], run = (Q, fps, s) => { for (let i = 0; i < fps * s; i++) Q.tick(1 / fps); };
+  const A = new Quality(r, l => levels.push(l)); A.start(false, 'auto'); run(A, 60, 30); assert.equal(ratio, 2); assert.equal(A.level, 3); run(A, 30, 60); assert.equal(ratio, 1); assert.equal(A.level, 1);
+  const B = new Quality(r, () => {}); B.start(true, 'auto'); run(B, 90, 30); assert.equal(B.level, 3); run(B, 70, 5); assert.equal(rate, 72); assert.equal(B.level, 3); run(B, 72, 20); assert.equal(B.level, 3); run(B, 40, 20); assert.equal(B.level, 1);
+  const C = new Quality(r, () => {}); C.start(true, 'auto'); assert.equal(C.level, 1); C.start(true, 'beau'); run(C, 30, 20); assert.equal(C.level, 3);
+});

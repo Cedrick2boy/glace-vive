@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Rink } from './rink.js';
-import { Squad, bladeGeo, sweep } from './players.js';
+import { Squad, bladeGeo, sweep, gloveGeo, blockerGeo } from './players.js';
+import { Quality, mirrorMat } from './gfx.js';
 import { Game, LEVELS } from './game.js';
 import { Sound } from './audio.js';
 import { Hud } from './hud.js';
@@ -9,7 +10,7 @@ import { rinkSDF, RINK, layFlat } from './physics.js';
 
 const $ = id => document.getElementById(id), V3 = THREE.Vector3, clamp = THREE.MathUtils.clamp;
 const OPT_KEY = 'glace-vive-options-v1';
-const opt = { role: 'att', mode: 'match', size: 3, level: 'junior', power: 'aide', shoots: 1, minutes: 3, comfort: 1, handLen: 1.25, skate: 'joy', height: 0, net: 1.15 };
+const opt = { role: 'att', mode: 'match', size: 3, level: 'junior', power: 'aide', shoots: 1, minutes: 3, comfort: 1, handLen: 1.25, skate: 'joy', height: 0, net: 1.15, gfx: 'auto' };
 try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY)) || {}); } catch { /* stockage absent */ }
 const save = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opt)); } catch { /* idem */ } };
 const ROWS = [
@@ -20,7 +21,8 @@ const ROWS = [
   ['Tirs', 'power', [['aide', 'Assistés'], ['reel', 'Réalistes']]],
   ['Lancer', 'shoots', [[-1, 'Gauche'], [1, 'Droite']]],
   ['But', 'net', [[1, 'Officiel'], [1.15, 'Grand']]],
-  ['Patiner', 'skate', [['joy', 'Joystick'], ['lean', 'En se penchant']]]
+  ['Patiner', 'skate', [['joy', 'Joystick'], ['lean', 'En se penchant']]],
+  ['Image', 'gfx', [['auto', 'Auto'], ['beau', 'Belle'], ['fluide', 'Fluide']]]
 ];
 const isG = () => opt.role === 'gar' && opt.mode !== 'solo';
 // hauteur ajoutée au joueur (m). Avec un vrai bâton attaché, le plancher réel doit rester la glace.
@@ -29,13 +31,15 @@ const lift = () => calib?.real ? -calib.floorY : opt.height / 100;
 await Promise.race([document.fonts?.load('800 60px "Barlow Condensed"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {});
 
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .82; renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(1);
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = .82; renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFoveation(1);
 const scene = new THREE.Scene(), bg = scene.background = new THREE.Color('#131a22'), camera = new THREE.PerspectiveCamera(68, 1, .05, 120), rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-const rink = new Rink(renderer, scene), squad = new Squad(scene, rink.shadowTex), snd = new Sound(), hud = new Hud(scene, camera);
+const rink = new Rink(renderer, scene), squad = new Squad(scene, rink.shadowTex, rink.mirrorLive), snd = new Sound(), hud = new Hud(scene, camera);
+
+const gfx = new Quality(renderer, (l, xr) => rink.quality(l, xr)); gfx.start(false, opt.gfx);
 
 // ---------- bâton et gants du joueur ----------
 const own = new THREE.Group(); scene.add(own); own.visible = false;
-const M = o => new THREE.MeshStandardMaterial({ roughness: .5, ...o }), part = (g, m) => { const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; own.add(o); return o; };
+const M = o => new THREE.MeshStandardMaterial({ roughness: .5, ...o }), part = (g, m) => { const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; o.castShadow = o.receiveShadow = true; own.add(o); return o; };
 const paint = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
 // manche en carbone : tissage, bandes et lettrage sur les deux faces larges
 const shaftTex = paint(256, 2048, (g, w, h) => {
@@ -57,7 +61,9 @@ function neck(up, sc) {
   for (let i = 0; i <= 14; i++) { const t = i / 14, e = t * t * (3 - 2 * t), c = A.clone().multiplyScalar((1 - t) ** 2).addScaledVector(B, 2 * t * (1 - t)).addScaledVector(C, t * t), T = B.clone().sub(A).multiplyScalar(1 - t).addScaledVector(C.clone().sub(B), t).normalize(); const zi = z.clone().lerp(zs, e); zi.addScaledVector(T, -zi.dot(T)).normalize(); rings.push({ c, n: new V3().crossVectors(zi, T).normalize(), z: zi, a: (.029 * sc) * (1 - e) + .0149 * e, b: .0045 * (1 - e) + .0099 * e }); }
   oNeck.geometry.dispose(); oNeck.geometry = sweep(rings); 
 }
-const gg = new THREE.CapsuleGeometry(.052, .055, 6, 14); gg.scale(1, 1, 1.15); const oG1 = part(gg, M({ color: '#a50d25', roughness: .8 })), oG2 = part(gg, oG1.material), oBlock = part(new THREE.BoxGeometry(.2, .36, .07), M({ color: '#f3f1ec' }));
+const gloveM = M({ color: '#21407e', vertexColors: true, roughness: .62 }), gg = gloveGeo(), oG1 = part(gg, gloveM), oG2 = part(gg, gloveM), oBlock = part(blockerGeo(), M({ vertexColors: true, roughness: .42 }));
+// reflet du bâton dans la glace
+const ownMirror = new THREE.Group(); rink.mirrorLive.add(ownMirror); const twins = [[oBlade, '#1b1d21'], [oBladeL, '#1b1d21'], [oShaft, '#24262b'], [oNeck, '#17191d'], [oG1, '#21407e'], [oG2, '#21407e']].map(([o, c]) => { const t = new THREE.Mesh(o.geometry, mirrorMat(null, c, { side: THREE.DoubleSide })); t.matrixAutoUpdate = false; t.matrix = o.matrix; ownMirror.add(t); return [o, t]; });
 
 let demo = true, paused = false, inXR = false, ar = false, calib = loadCalibration(), cal = null, helper = false;
 const buzz = { stick: null, glove: null };
@@ -96,7 +102,7 @@ function choose(id) {
   else if (k === 'go') startGame(); else if (k === 'resume') game.over ? startGame() : resume(); else if (k === 'home') { startDemo(); if (inXR) hud.openMenu(head, me.yaw); }
   else if (id === 'cal:duo') { calib = null; clearCalibration(); duo.reset(); syncPage(); snd.play('tap', head, 1); }
   else if (k === 'cal') { cal = new Calibrator(v === 'real'); hud.closeMenu(); } else if (k === 'exit') renderer.xr.getSession()?.end();
-  else { const r = ROWS.find(r => r[1] === k); opt[k] = r[2].find(o => String(o[0]) === v)[0]; save(); syncPage(); }
+  else { const r = ROWS.find(r => r[1] === k); opt[k] = r[2].find(o => String(o[0]) === v)[0]; save(); syncPage(); if (k === 'gfx') { if (v !== 'fluide') gfx.cap = 3; gfx.start(inXR, v); } }
 }
 function drawMenu() {
   const c = seen;
@@ -187,10 +193,10 @@ function floorClamp() { t1.setFromMatrixPosition(bladeNow); const toe = t2.set(.
 function limit() { const n = t2, d = rinkSDF(head.x, head.z, n) + .35; if (d > 0) { rig.position.addScaledVector(n, -d); head.addScaledVector(n, -d); const v = vel.dot(n); if (v > 0) vel.addScaledVector(n, -v); rig.updateMatrixWorld(true); } if (!isG() && !demo) { t1.copy(head); game.cage(t1, .3); rig.position.x += t1.x - head.x; rig.position.z += t1.z - head.z; head.x = t1.x; head.z = t1.z; rig.updateMatrixWorld(true); } }
 const bx = new V3(), by = new V3(), bz = new V3();
 function drawOwn(on, goalie) {
-  own.visible = on; if (!on) return; const left = opt.shoots < 0; me.fore = left ? 1 : -1; me.scale = goalie ? 1.25 : 1; oBlade.visible = !left; oBladeL.visible = left; const b = left ? oBladeL : oBlade; b.matrix.copy(bladeNow).scale(t1.set(me.scale, me.scale, 1)); b.matrixWorldNeedsUpdate = true; const tm = goalie ? lightTape : darkTape; if (bladeMat.map !== tm) { bladeMat.map = tm; bladeMat.needsUpdate = true; }
+  own.visible = ownMirror.visible = on; if (!on) return; const left = opt.shoots < 0; me.fore = left ? 1 : -1; me.scale = goalie ? 1.25 : 1; oBlade.visible = !left; oBladeL.visible = left; const b = left ? oBladeL : oBlade; b.matrix.copy(bladeNow).scale(t1.set(me.scale, me.scale, 1)); b.matrixWorldNeedsUpdate = true; const tm = goalie ? lightTape : darkTape; if (bladeMat.map !== tm) { bladeMat.map = tm; bladeMat.needsUpdate = true; }
   t2.setFromMatrixPosition(bladeNow); by.subVectors(topW, t2); const L = by.length() + .12; by.normalize(); bz.setFromMatrixColumn(bladeNow, 0); bz.addScaledVector(by, -bz.dot(by)).normalize(); bx.crossVectors(by, bz);
   const at = (o, d, sy = 1) => { o.matrix.makeBasis(bx, by, bz).scale(t1.set(1, sy, 1)).setPosition(bx2.copy(t2).addScaledVector(by, d)); o.matrixWorldNeedsUpdate = true; };
-  at(oShaft, .145, L - .15); at(oTape, L - .1); neck(bx2.copy(by).transformDirection(mt.copy(bladeNow).invert()), me.scale); oNeck.matrix.copy(bladeNow); oNeck.matrixWorldNeedsUpdate = true; at(oG1, L - .13); at(oG2, L - .13 - lowGap); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14);
+  at(oShaft, .145, L - .15); at(oTape, L - .1); neck(bx2.copy(by).transformDirection(mt.copy(bladeNow).invert()), me.scale); oNeck.matrix.copy(bladeNow); oNeck.matrixWorldNeedsUpdate = true; at(oG1, L - .13); at(oG2, L - .13 - lowGap); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14); for (const [o, t] of twins) { t.visible = o.visible; t.geometry = o.geometry; t.matrixWorldNeedsUpdate = true; }
 }
 const bx2 = new V3();
 
@@ -205,7 +211,7 @@ function jm(e) { const r = joy.getBoundingClientRect(), x = clamp((e.clientX - r
 $('pause').onclick = () => pause();
 function shoot() { const k = game.puck, m = game.me; if (demo || paused || !m || m.goalie) return; desk.swing = .22; if (Math.hypot(k.pos.x - m.pos.x, k.pos.z - m.pos.z) > 2.7 || k.pos.y > .6) return; if (game.screenShot(aim, 11 + 24 * Math.min(1, desk.charge / .8))) { desk.cool = .5; game.h.speed(k.speed * 3.6); } }
 function deskInput(dt) {
-  const live = !demo && !paused; if (demo) { own.visible = false; return false; } const goalie = isG(), K = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
+  const live = !demo && !paused; if (demo) { own.visible = ownMirror.visible = false; return false; } const goalie = isG(), K = (...c) => c.some(x => keys.has(x)) ? 1 : 0;
   if (live) {
     if (goalie) { const w = Math.atan2(-(game.puck.pos.x - head.x), -(game.puck.pos.z - head.z)); desk.yaw += (clamp(w, -.8, .8) - desk.yaw) * (1 - Math.exp(-dt * 5)); } else desk.yaw += (K('KeyQ', 'ArrowLeft') - K('KeyE', 'ArrowRight')) * 2.2 * dt - Math.sign(desk.cx) * Math.max(0, Math.abs(desk.cx) - .3) ** 1.5 * 3.4 * dt;
     t1.set(K('KeyD') - K('KeyA') + desk.joy.x, 0, K('KeyS', 'ArrowDown') - K('KeyW', 'ArrowUp') + desk.joy.z); const l = t1.length(); if (l > 1) t1.divideScalar(l); t1.applyAxisAngle(UPY, desk.yaw).multiplyScalar(goalie ? 2.8 : 7.4); const ac = l ? (goalie ? 16 : 9) : (goalie ? 16 : 2.4); t1.sub(vel); const d = t1.length(); if (d > ac * dt) t1.multiplyScalar(ac * dt / d); if (game.state === 'faceoff') vel.set(0, 0, 0); else if (!brake(dt, !!K('ShiftLeft', 'ShiftRight'))) vel.add(t1);
@@ -226,19 +232,20 @@ function deskInput(dt) {
 }
 
 // ---------- boucle ----------
-let last = 0, clock = 0, demoA = 0;
+let last = 0, clock = 0, demoA = 0; const eye = new V3(), focus = new V3();
 function tick(now, frame) {
-  const dt = Math.min(.05, Math.max(.001, (now - last) / 1000)); last = now; clock += dt; me.gain = opt.power === 'aide' ? 1.9 : 1; me.assist = opt.power === 'aide';
+  gfx.tick((now - last) / 1000); const dt = Math.min(.05, Math.max(.001, (now - last) / 1000)); last = now; clock += dt; me.gain = opt.power === 'aide' ? 1.9 : 1; me.assist = opt.power === 'aide';
   const xr = inXR && frame, live = xr ? xrInput(dt, frame) : inXR ? false : deskInput(dt);
   if (demo || live) game.step(dt, live ? me : null, clock);
-  if (!ar) { squad.update(game.players, game.puck.pos); rink.update(clock, game.excite, game.lamp); }
   const p = game.puck; rink.puck.position.copy(p.pos); rink.puck.quaternion.copy(p.q); rink.puck.visible = !ar;
   radar[1] -= dt; const v = game.view; if (v) rink.score(v.h, v.a, v.clock, v.period, demo ? 'GLACE VIVE' : radar[1] > 0 ? `DERNIER TIR ${radar[0]}` : game.line);
   if (!demo && v) { $('sb').textContent = opt.mode === 'match' ? `Carcajous ${v.h}   ${v.clock}   ${v.a} Harfangs` : game.line; }
-  if (demo && !inXR) { demoA += (p.pos.z - demoA) * (1 - Math.exp(-dt * .9)); camera.position.set(9.6, 2.5, clamp(demoA * .75 + 6.5, -20, 24)); camera.lookAt(t1.set(-1.5 + p.pos.x * .3, .7, demoA)); if (innerWidth > 760) camera.rotateY(.3); else camera.rotateX(-.36); rig.position.set(0, 0, 0); rig.rotation.y = 0; }
+  if (demo && !inXR) { demoA += (p.pos.z - demoA) * (1 - Math.exp(-dt * .9)); desk.px = (desk.px || 0) + (desk.cx - (desk.px || 0)) * (1 - Math.exp(-dt * 2)); camera.position.set(9.6, 2.5, clamp(demoA * .75 + 6.5, -20, 24) + desk.px * .7); camera.lookAt(t1.set(-1.5 + p.pos.x * .3, .7, demoA)); if (innerWidth > 760) camera.rotateY(.3); else camera.rotateX(-.36); rig.position.set(0, 0, 0); rig.rotation.y = 0; }
   // flèche vers une rondelle hors du champ de vision
   if (live) { t1.subVectors(p.pos, head).setY(0); const a = Math.atan2(-t1.x, -t1.z), d = Math.atan2(Math.sin(a - me.yaw), Math.cos(a - me.yaw)); hud.arrow.visible = Math.abs(d) > .7 && t1.length() > 1.5; if (hud.arrow.visible) { hud.arrow.position.set(head.x - Math.sin(me.yaw + clamp(d, -.6, .6)) * 1.5, .013, head.z - Math.cos(me.yaw + clamp(d, -.6, .6)) * 1.5); hud.arrow.rotation.y = a; } } else hud.arrow.visible = false;
   hud.update(dt, head, me.yaw, inXR); if (!demo && snd.ctx) { snd.listener(head, dir); snd.mood(game.excite, vel.length(), dt); }
+  // zone ombrée : autour du joueur, un peu devant lui
+  if (!ar) { squad.update(game.players, p.pos); if (demo && !inXR) { eye.setFromMatrixPosition(camera.matrixWorld); focus.set(clamp(p.pos.x, -5, 5), 0, demoA); } else { eye.copy(head); focus.set(head.x - Math.sin(me.yaw) * 3, 0, head.z - Math.cos(me.yaw) * 3); } rink.update(clock, game.excite, game.lamp, eye, focus); }
   renderer.render(scene, camera);
 }
 function size() { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
@@ -249,9 +256,9 @@ async function enter(kind) {
   snd.start(); $('vrnote').textContent = '';
   try {
     const s = await navigator.xr.requestSession(kind, { requiredFeatures: ['local-floor'], optionalFeatures: ['hand-tracking'] }); ar = kind === 'immersive-ar'; inXR = true; hud.vig.visible = false; if (ar) { scene.background = null; rink.group.visible = squad.group.visible = false; }
-    s.addEventListener('end', () => { inXR = false; ar = false; cal = null; calTxt = ''; hud.closeMenu(); hud.ring.visible = hud.dot.visible = hud.vig.visible = false; hud.toast.visible = false; scene.background = bg; rink.group.visible = squad.group.visible = true; camera.position.set(0, 1.7, 0); camera.quaternion.identity(); startDemo(); size(); syncPage(); });
+    s.addEventListener('end', () => { inXR = false; ar = false; cal = null; calTxt = ''; hud.closeMenu(); hud.ring.visible = hud.dot.visible = hud.vig.visible = false; hud.toast.visible = false; scene.background = bg; rink.group.visible = squad.group.visible = true; camera.position.set(0, 1.7, 0); camera.quaternion.identity(); startDemo(); gfx.start(false, opt.gfx); size(); syncPage(); });
     s.addEventListener('visibilitychange', () => { if (s.visibilityState !== 'visible' && !demo) pause(); });
-    renderer.xr.setReferenceSpaceType('local-floor'); await renderer.xr.setSession(s); demo = true; startDemo(); setTimeout(() => { if (!inXR) return; place(new V3(0, 0, ar ? 0 : 9), 0); recenter(); hud.openMenu(head, me.yaw); }, 600);
+    renderer.xr.setReferenceSpaceType('local-floor'); renderer.xr.setFramebufferScaleFactor(opt.gfx === 'beau' ? 1.25 : 1); await renderer.xr.setSession(s); gfx.start(true, opt.gfx); demo = true; startDemo(); setTimeout(() => { if (!inXR) return; place(new V3(0, 0, ar ? 0 : 9), 0); recenter(); hud.openMenu(head, me.yaw); }, 600);
   } catch (e) { inXR = ar = false; $('vrnote').textContent = 'Le casque a refusé la session : ' + (e.message || e.name); }
 }
 const can = async k => { try { return !!(await navigator.xr?.isSessionSupported(k)); } catch { return false; } };
@@ -264,4 +271,4 @@ $('opts').addEventListener('change', e => choose(`${e.target.name}:${e.target.va
 function drawScore() { const s = game.stats; $('ptitle').textContent = game.over ? 'Match terminé' : 'Pause'; $('pstats').textContent = opt.mode === 'match' ? `${game.score[0]} à ${game.score[1]}. ` + (isG() ? `${s.saves} arrêts.` : `${s.goals} buts, ${s.shots} tirs cadrés, ${s.steals} rondelles volées.`) + (s.best ? ` Meilleur tir : ${Math.round(s.best * 3.6)} km/h.` : '') : game.line; $('cont').textContent = game.over ? 'Rejouer' : 'Continuer'; }
 function syncPage() { for (const [, k] of ROWS) { const r = $(`${k}-${opt[k]}`); if (r) r.checked = true; } $('stickst').textContent = calib ? (calib.real ? `Vrai bâton calibré, précision ${Math.round(calib.rms * 1000)} mm.` : '') : 'Bâton tenu avec les deux manettes, ou attache-en une à ton vrai bâton.'; }
 syncPage(); document.body.classList.add('ready');
-window.__gv = { duo, squad, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };
+window.__gv = { gfx, rink, duo, squad, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };

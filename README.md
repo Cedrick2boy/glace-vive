@@ -28,6 +28,7 @@ Le Quest n'autorise la VR que sur une adresse HTTPS. Le jeu est un simple dossie
 | `js/physics.js` | Rondelle en corps rigide (rotation, tranche, friction), lame, bandes, poteaux, filets |
 | `js/game.js` | Règles, IA, entraînements, niveaux (`LEVELS`) |
 | `js/players.js`, `js/rink.js` | Joueurs et aréna |
+| `js/gfx.js` | Textures, ombres douces, reflets, qualité adaptative |
 | `js/logo.js` | Écusson parodique des Carcajous |
 | `js/hud.js`, `js/audio.js` | Menu au regard, messages, sons |
 | `js/main.js` | Entrées VR et écran, boucle principale |

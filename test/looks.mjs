@@ -1,0 +1,11 @@
+// Vues fixes pour juger le rendu. node test/looks.mjs <dossier> ; npm start requis.
+import { createRequire } from 'node:module'; const { chromium } = createRequire('/')('playwright');
+const out = process.argv[2] || '.', b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }), p = await b.newPage({ viewport: { width: 1000, height: 640 } }); p.on('pageerror', e => console.log('ERREUR', e.message)); p.on('console', m => m.type() === 'error' && console.log(m.text().slice(0, 1500)));
+await p.goto('http://localhost:8080/'); await p.waitForSelector('body.ready'); await p.evaluate(() => { Object.assign(__gv.opt, { role: 'att', mode: 'match', size: 3, gfx: 'beau' }); __gv.gfx.start(false, 'beau'); __gv.choose('go'); }); await p.waitForTimeout(2500);
+await p.evaluate(() => { const g = __gv; g.renderer.setAnimationLoop(null); document.querySelectorAll('.over,#sb,#help').forEach(e => e.style.display = 'none'); });
+const pose = (i, x, z, yaw) => p.evaluate(([i, x, z, yaw]) => { const g = __gv.game, m = g.players.filter(q => !q.goalie && !q.human)[i]; m.pos.set(x, 0, z); m.yaw = yaw; m.vel.set(0, 0, 0); m.look.set(x - Math.sin(yaw) * 5, 1.5, z - Math.cos(yaw) * 5); m.bladeL.set(.45, 0, -1.05); g.toWorld(m, m.bladeL, m.blade); }, [i, x, z, yaw]);
+const shot = async (n, f, t, fov, ex = 0) => { await p.evaluate(([f, t, fov, ex]) => { const g = __gv, c = g.camera, V = g.head.constructor; c.fov = fov; c.updateProjectionMatrix(); c.position.set(...f); c.parent.worldToLocal(c.position); c.lookAt(new V(...t)); c.updateMatrixWorld(); const e = new V(...f), k = new V(t[0], 0, t[2]); g.squad.update(g.game.players, g.game.puck.pos); g.rink.update(3.1, ex, ex > .9 ? -1 : 0, e, k); g.renderer.render(g.scene, c); }, [f, t, fov, ex]); await p.screenshot({ path: `${out}/${n}.png` }); };
+await pose(0, -1, -3, Math.PI); await pose(1, .3, -3.2, .25); await pose(2, 6, -12, 2);
+await shot('l1', [-.3, 1.65, -.9], [-.3, 1, -3.1], 60); await shot('l2', [0, 1.7, 4], [0, 1, -12], 75); await shot('l3', [0, 1.75, -19.5], [0, .8, -27], 65, 1); await shot('l4', [8, 1.7, 10], [-8, 4, -14], 85);
+await shot('l5', [.1, .35, -1.6], [-.4, .15, -3.1], 50); await shot('l6', [-10.5, 1.7, 3], [-13, 1.8, -3], 75);
+await b.close();
