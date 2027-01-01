@@ -127,7 +127,7 @@ export class Game {
     this.speedOut();
   }
   syncHuman(me, dt) {
-    const p = this.me; p.vel.lerp(me.vel, .5); p.pos.set(me.head.x, 0, me.head.z); p.yaw = me.yaw; p.look.copy(this.puck.pos); if (me.blade1) p.blade.set(.15, 0, 0).applyMatrix4(me.blade1);
+    const p = this.me; p.vel.lerp(me.vel, .5); p.pos.set(me.head.x, 0, me.head.z); p.yaw = me.yaw; p.look.copy(this.puck.pos); p.empty = !!me.empty; if (me.blade1) p.blade.set(.15, 0, 0).applyMatrix4(me.blade1);
     if (p.goalie) { p.fly = lerp(p.fly, me.fly, 1 - Math.exp(-dt * 16)); p.hasGlove = !!me.glove; if (me.glove) p.gloveW.copy(me.glove); else p.gloveW.set(0, -9, 0); if (me.grip) p.blockW.copy(me.grip); p.headY = me.head.y; }
   }
   physics(dt, me) {
@@ -151,7 +151,7 @@ export class Game {
     n.setFromMatrixPosition(m).sub(q2.setFromMatrixPosition(m0)).divideScalar(h); if (n.length() > 3.2) return; n.y = 0; const a = 1 - Math.exp(-h * 9); k.vel.x += (n.x - k.vel.x) * a; k.vel.z += (n.z - k.vel.z) * a;
   }
   hits(add) {
-    const k = this.puck;
+    const k = this.puck; if (this.bars) for (const [A, B, r] of this.bars) add(A, B, r, .25, .3, null, NOBODY);
     for (const p of this.players) {
       if (p === k.holder || (p.cool > 0 && !p.human && !p.goalie)) continue; if (Math.abs(k.pos.x - p.pos.x) > 1.4 || Math.abs(k.pos.z - p.pos.z) > 1.4) continue;
       for (const [c, r] of p.goalie ? GCAP : p.human ? HCAP : SCAP) add(p.caps[c].A, p.caps[c].B, r, p.goalie ? .14 : .22, .35, p.vel, HIT[this.players.indexOf(p)][c]);
@@ -228,7 +228,7 @@ export class Game {
     let fu = U(t, foe.pos.z), fw = W(t, foe.pos.x); const deep = p.role[1] === 'D'; u = Math.min(fu - 1.6, deep ? pu - 3 : pu + 1); w = lerp(fw, 0, .2); u = clamp(u, -25, 12); if (deep && pu < -10) u = Math.min(u, -20);
     this.move(p, Xw(t, w), Zu(t, u), dt, lv.speed * p.sk, k.pos); this.reach(p, dt); this.pickup(p);
   }
-  humanHas() { const k = this.puck, m = this.me; return !!(m && !m.goalie && k.last === m && !k.holder && k.pos.y < 2 && Math.hypot(k.pos.x - m.blade.x, k.pos.z - m.blade.z) < .8); }
+  humanHas() { const k = this.puck, m = this.me; return !!(m && !m.goalie && !m.empty && k.last === m && !k.holder && k.pos.y < 2 && Math.hypot(k.pos.x - m.blade.x, k.pos.z - m.blade.z) < .8); }
   stickTo(p, x, z, dt, y = 0, r = 9) { const a = 1 - Math.exp(-dt * r); p.bladeL.x += (x - p.bladeL.x) * a; p.bladeL.y += (y - p.bladeL.y) * a; p.bladeL.z += (z - p.bladeL.z) * a; this.toWorld(p, p.bladeL, p.blade); }
   reach(p, dt) { const k = this.puck, dx = k.pos.x - p.pos.x, dz = k.pos.z - p.pos.z, d = Math.hypot(dx, dz); if (d < 2.1 && p.stun <= 0) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), x = c * dx - s * dz, z = s * dx + c * dz, f = Math.min(1, 1.55 / d); if (z < .3) return this.stickTo(p, x * f, Math.min(-.35, z * f), dt, 0, 12); } this.stickTo(p, p.shoots * .45, -1.05, dt); }
   /** Un bot doit amener sa palette sur la rondelle et la maîtriser un instant ; une rondelle vive peut lui rebondir dessus. */
@@ -337,4 +337,5 @@ export class Game {
 }
 // capsules [indice, rayon] : gardien, patineur, joueur (jambes séparées : la rondelle passe entre elles)
 const GCAP = [[0, .13], [1, .13], [2, .25], [3, .15], [4, .15], [5, .16], [6, .06]], SCAP = [[0, .07], [1, .07], [2, .2]], HCAP = [[0, .06], [1, .06]], HIT = Array.from({ length: 12 }, (_, i) => Array.from({ length: 7 }, (_, c) => [i, c]));
+const NOBODY = [-1, 0];
 const m0inv = new THREE.Matrix4(), q2 = new THREE.Vector3();

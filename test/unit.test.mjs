@@ -114,3 +114,16 @@ test('rondelle jamais attachée à la palette : elle glisse entre les touches, e
   for (let i = 0; i < 72 * 3 && k.holder === b; i++) { v.copy(k.vel); g.dt = dt; g.time = (i + 1) * dt; g.move(b, b.pos.x, 20, dt, 5); g.dribble(b, dt); v.distanceTo(k.vel) > .2 ? touches++ : free++; g.physics(dt, null); far = Math.max(far, Math.hypot(k.pos.x - b.blade.x, k.pos.z - b.blade.z)); n++; }
   assert.ok(n > 150, `gardée ${n} images`); assert.ok(touches >= 4 && free > touches * 5, `${touches} touches, ${free} images libres`); assert.ok(far > .08 && far < .7, `écart max ${far}`);
 });
+
+test('bâton à saisir : pris, rigide, lâché il se couche sur la glace, puis ramassé', async () => {
+  const T = await import('three'), { GrabStick } = await import('../js/grab.js'), g = new GrabStick(null), M = new T.Matrix4(), head = new T.Vector3(0, 1.7, 0), dt = 1 / 72, q = () => new T.Quaternion();
+  const run = (n, pts) => { const ev = []; for (let i = 0; i < n; i++) ev.push(...g.update(dt, pts, M, 0, head, 0, true)); return ev; }; g.serve(head, 0); const at = s => g.topW.clone().lerp(new T.Vector3().setFromMatrixPosition(g.blade), s / g.L); run(1, {});
+  const a = { p: at(.08), q: q(), grip: 0 }, b = { p: at(.55), q: q(), grip: 0 }; run(5, { left: a, right: b }); assert.equal(g.count, 0, 'sans serrer, rien'); a.grip = b.grip = 1; run(40, { left: a, right: b }); assert.equal(g.count, 2); assert.equal(g.top, 'left'); assert.ok(Math.abs(g.blade.elements[13]) < .03, 'lame sur la glace'); assert.ok(g.blade.elements[5] > .97, 'lame droite');
+  b.p.x += .2; run(40, { left: a, right: b }); assert.ok(g.blade.elements[12] > .2, 'la main du bas dirige'); assert.ok(Math.abs(at(0).distanceTo(new T.Vector3().setFromMatrixPosition(g.blade)) - g.L) < 1e-6, 'rigide');
+  b.grip = 0; run(20, { left: a, right: b }); assert.equal(g.count, 1, 'une main suffit'); a.grip = 0; assert.ok(run(20, { left: a, right: b }).includes('drop')); const ev = run(72 * 4, { left: a, right: b }); assert.ok(ev.includes('land')); const h = new T.Vector3().setFromMatrixPosition(g.blade);
+  assert.ok(g.topW.y < .05 && h.y < .05 && g.topW.y > 0 && h.y > 0, `couché ${g.topW.y} ${h.y}`); const still = g.topW.clone(); run(72, {}); assert.ok(still.distanceTo(g.topW) < 1e-3, 'immobile');
+  const c = { p: at(.3).setY(.55), q: q(), grip: 0 }; run(3, { left: c }); c.grip = 1; run(30, { left: c }); assert.equal(g.count, 1, 'ramassé'); assert.ok(at(.3).distanceTo(c.p) < .06); c.grip = 0; run(200, { left: c }); assert.equal(g.count, 0);
+  a.p.set(-.1, 1.05, -.2); b.p.set(.1, .72, -.5); a.grip = b.grip = 1; head.set(8, 1.7, 8); a.p.x += 8; b.p.x += 8; run(72, { left: a, right: b }); assert.equal(g.count, 2, 'rappelé');
+  // lancé fort contre la bande : reste dans la patinoire, sans valeur invalide
+  for (let i = 0; i < 20; i++) { g.held = {}; g.mode = 'free'; g.sleep = 0; g.p.set(12, 1.2, i); g.v.set(12, 3, i - 10); g.w.set(i, 8, -6); run(400, {}); assert.ok(Number.isFinite(g.p.x) && Math.abs(g.p.x) < 15.5 && g.p.y < .1 && g.p.y > -.02, `${g.p.toArray()}`); }
+});
