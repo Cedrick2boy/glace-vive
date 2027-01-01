@@ -142,7 +142,7 @@ export function sweep(rings, seg = 20) {
 const GOALIE = ['pad', 'trapper', 'blocker', 'mask', 'cage', 'gblade'], SKATER = ['glove', 'head', 'helmet', 'visor', 'blade', 'shin'];
 
 export class Squad {
-  constructor(scene, shadowTex, mirror) {
+  constructor(scene, shadowTex, mirror = new THREE.Group()) {
     this.parts = {}; this.group = new THREE.Group(); scene.add(this.group); this.mirror = new THREE.Group(); mirror.add(this.mirror);
     [this.jc, this.jg] = canvas(CW * 3, CH * 4); this.jt = tex(this.jc, 8); this.bases = KIT.map(jerseyBase); this.cells = [];
     for (const [k, [g, n, m, cast, r]] of Object.entries(parts(this.jt))) {

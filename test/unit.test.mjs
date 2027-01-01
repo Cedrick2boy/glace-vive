@@ -99,3 +99,11 @@ test('qualité adaptative : descend quand ça rame, reste nette quand ça tourne
   const B = new Quality(r, () => {}); B.start(true, 'auto'); run(B, 90, 30); assert.equal(B.level, 3); run(B, 70, 5); assert.equal(rate, 72); assert.equal(B.level, 3); run(B, 72, 20); assert.equal(B.level, 3); run(B, 40, 20); assert.equal(B.level, 1);
   const C = new Quality(r, () => {}); C.start(true, 'auto'); assert.equal(C.level, 1); C.start(true, 'beau'); run(C, 30, 20); assert.equal(C.level, 3);
 });
+
+test('un bot ne capte la rondelle que palette dessus, après un instant, et jamais celle que le joueur contrôle', async () => {
+  const c = new Proxy({}, { get: () => () => c, set: () => true }); globalThis.document ??= { createElement: () => ({ getContext: () => c }) }; const { Game } = await import('../js/game.js'), g = new Game({ roster() {}, sound() {}, haptic() {}, msg() {}, place() {}, over() {} }), dt = 1 / 72;
+  g.start({ role: 'att', mode: 'match', level: 'junior', size: 3, minutes: 3, shoots: 1, net: 1 }); g.state = 'play'; g.contest = 0; g.dt = dt; const k = g.puck, b = g.players.find(p => p.team === 1 && !p.goalie), put = (d, vx = 0) => { k.holder = null; k.last = null; b.cool = b.stun = b.ctl = 0; b.vel.set(0, 0, 0); b.blade.set(3, 0, 3); k.pos.set(3 + d, .0127, 3); k.vel.set(vx, 0, 0); }, tries = (n, d, vx) => { put(d, vx); for (let i = 0; i < n; i++) g.pickup(b); return k.holder === b; };
+  assert.ok(!tries(200, .4), 'hors de portée'); assert.ok(!tries(5, .1), 'pas instantané'); assert.ok(tries(40, .1), 'finit par la maîtriser');
+  let clean = 0; for (let i = 0; i < 400; i++) clean += tries(40, .1, 16); assert.ok(clean > 20 && clean < 240, `rondelle vive captée ${clean} fois sur 400`);
+  put(.1); k.last = g.me; g.me.blade.copy(k.pos); for (let i = 0; i < 400; i++) g.pickup(b); assert.equal(k.holder, null);
+});
