@@ -3,10 +3,15 @@
 // Toutes les impulsions sont par unité de masse : la masse se simplifie, sauf dans la traînée.
 import * as THREE from 'three';
 
-export const RINK = { hw: 12.95, hl: 30.48, r: 8.53, goal: 27.13, blue: 7.62, glass: 2.7 };
-export const NET = { hw: 0.915, h: 1.22, d: 1.0, post: 0.03 };
+export const RINK = { hw: 12.95, hl: 30.48, r: 8.53, goal: 27.13, blue: 7.62, glass: 3.5 };
+export const NET = { hw: 0.915, h: 1.22, d: 1.0, post: 0.03, k: 1 };
+/** Taille du but : 1 = officielle (1,83 x 1,22 m). */
+export function setNet(k = 1) { NET.k = k; NET.hw = 0.915 * k; NET.h = 1.22 * k; }
 export const PUCK = { r: 0.0381, h: 0.0254, m: 0.17 };
-export const BLADE = { len: 0.31, h: 0.075, half: 0.004, curve: 0.18, loft: 0.1 };
+export const BLADE = { len: 0.31, h: 0.075, half: 0.004, curve: 0.3, flat: 0.06, loft: 0.1 };
+/** Courbe de la palette : droite au talon, puis creusée jusqu'à 19 mm à la pointe (maximum permis). */
+export const bendAt = x => BLADE.curve * Math.max(0, x - BLADE.flat) ** 2;
+const slopeAt = x => 2 * BLADE.curve * Math.max(0, x - BLADE.flat);
 const G = 9.81, IA = PUCK.r ** 2 / 2, IT = (3 * PUCK.r ** 2 + PUCK.h ** 2) / 12;
 // [restitution, friction]
 const MAT = { ice: [0.35, 0.07], board: [0.5, 0.2], post: [0.6, 0.12], blade: [0.18, 0.5] };
@@ -59,11 +64,11 @@ function capsule(p, A, B, r, e, mu, kind, vs, ref) {
 /** Lame rigide en mouvement de M0 à M1 pendant h : faces courbes d'abord, puis arêtes et pointe. */
 function blade(p, h, { M0, M1, fore, gain, scale, mu = MAT.blade[1], grip = 0 }) {
   const L = BLADE.len * scale, H = BLADE.h * scale, th = BLADE.half; inv.copy(M1).invert(); loc.copy(p.pos).applyMatrix4(inv);
-  const bend = x => fore * BLADE.curve * Math.max(0, x) ** 2, z = loc.z - bend(loc.x), near = loc.x > -0.04 && loc.x < L + 0.04 && loc.y > -0.04 && loc.y < H + 0.04;
+  const bend = x => fore * bendAt(x), z = loc.z - bend(loc.x), near = loc.x > -0.04 && loc.x < L + 0.04 && loc.y > -0.04 && loc.y < H + 0.04;
   if (!near || Math.abs(z) > 0.05) p.side = Math.sign(z) || 1;
   if (loc.x < -0.1 || loc.x > L + 0.1 || loc.y < -0.1 || loc.y > H + 0.1 || Math.abs(z) > 0.12) return;
   const s = p.side, velAt = (x, y, zz) => { pa.set(x, y, zz).applyMatrix4(M0); return vb.set(x, y, zz).applyMatrix4(M1).sub(pa).divideScalar(h); };
-  const normal = (x, flat) => nn.set(-2 * fore * BLADE.curve * Math.max(0, x) * s, flat ? 0 : s === fore ? BLADE.loft : -BLADE.loft / 2, s).transformDirection(M1);
+  const normal = (x, flat) => nn.set(-fore * slopeAt(x) * s, flat ? 0 : s === fore ? BLADE.loft : -BLADE.loft / 2, s).transformDirection(M1);
   const add = (pt, n, pen, x, y, zz) => { const v = velAt(x, y, zz), vn = v.dot(n); if (vn > 2 && gain > 1) v.addScaledVector(n, (vn - 2) * (gain - 1)); contact(p, pt, n, pen, MAT.blade[0], mu, 'blade', v); };
   let face = 0; normal(loc.x); const lying = Math.abs(nn.dot(ax)) > 0.8; if (lying && p.pos.y < 0.045) mu = Math.min(mu, 0.5);
   const hold = lying && grip && p.pos.y > 0.02 ? q3.copy(nn).multiplyScalar(-grip * h) : null; rimPoints(p, dir.copy(nn).negate());
@@ -111,7 +116,7 @@ function world(p) {
   const sd = rinkSDF(p.pos.x, p.pos.z, N1);
   if (sd > -0.05) { dir.copy(N1); q2.copy(N1).negate(); for (const pt of rimPoints(p, dir)) { const pen = sd + (pt.x - p.pos.x) * N1.x + (pt.z - p.pos.z) * N1.z; if (pen > 0) contact(p, pt, q2, pen, ...MAT.board, p.pos.y > 1.07 ? 'glass' : 'board'); } }
   const sg = Math.sign(p.pos.z) || 1, g = sg * RINK.goal;
-  if (!p.inNet && Math.abs(p.pos.z - g) < 0.1 && Math.abs(p.pos.x) < 1.1 && p.pos.y < 1.4) {
+  if (!p.inNet && Math.abs(p.pos.z - g) < 0.1 && Math.abs(p.pos.x) < NET.hw + 0.2 && p.pos.y < NET.h + 0.2) {
     const x = NET.hw + NET.post, y = NET.h + NET.post; for (const s of [-1, 1]) capsule(p, A1.set(s * x, 0, g), B1.set(s * x, y, g), NET.post, ...MAT.post, 'post'); capsule(p, A1.set(-x, y, g), B1.set(x, y, g), NET.post, ...MAT.post, 'post');
   }
 }
@@ -119,9 +124,9 @@ const q2 = V(), q3 = V();
 function cage(p, prev, h, on) {
   const v = p.vel, sg = Math.sign(p.pos.z) || 1, g = RINK.goal;
   if (p.inNet) { // les mailles absorbent
-    const k = p.inNet, z = p.pos.z * k, dz = clamp(z, g + 0.06, g + 0.86); p.pos.y = Math.min(p.pos.y, 1.15);
+    const k = p.inNet, z = p.pos.z * k, dz = clamp(z, g + 0.06, g + 0.86); p.pos.y = Math.min(p.pos.y, NET.h - 0.07);
     if (dz !== z) { v.z *= -0.12; v.x *= 0.5; p.pos.z = dz * k; p.L.multiplyScalar(0.6); }
-    if (Math.abs(p.pos.x) > 0.86) { p.pos.x = Math.sign(p.pos.x) * 0.86; v.x *= -0.12; p.L.multiplyScalar(0.6); }
+    if (Math.abs(p.pos.x) > NET.hw - 0.055) { p.pos.x = Math.sign(p.pos.x) * (NET.hw - 0.055); v.x *= -0.12; p.L.multiplyScalar(0.6); }
     v.multiplyScalar(1 - 1.5 * h); return;
   }
   const dz = p.pos.z * sg - g, dz0 = prev.z * sg - g;

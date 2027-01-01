@@ -1,7 +1,7 @@
 // Match : règles, IA des patineurs et des gardiens, entraînements par poste.
 // Repère d'équipe : u = vers le but adverse, w = vers la droite du joueur. L'équipe 0 (joueur) attaque vers -z.
 import * as THREE from 'three';
-import { RINK, NET, PUCK, stepPuck, substeps, makePuck, layFlat, rinkSDF } from './physics.js';
+import { RINK, NET, PUCK, stepPuck, substeps, makePuck, layFlat, rinkSDF, setNet } from './physics.js';
 
 const clamp = THREE.MathUtils.clamp, lerp = THREE.MathUtils.lerp, rand = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const fwd = t => t ? 1 : -1, U = (t, z) => z * fwd(t), W = (t, x) => -x * fwd(t), Xw = (t, w) => -w * fwd(t), Zu = (t, u) => u * fwd(t);
@@ -24,7 +24,7 @@ export class Game {
 
   /** o : {role:'att'|'def'|'gar'|null, mode:'match'|'drill', size:3|5, level, minutes, shoots} */
   start(o) {
-    this.o = o; this.lv = LEVELS[o.level]; this.players.length = 0; this.score = [0, 0]; this.aiShots = [0, 0]; this.period = 1; this.clock = (o.minutes || 3) * 60; this.stats = { shots: 0, goals: 0, saves: 0, against: 0, steals: 0, best: 0, tries: 0, wins: 0, passes: 0 }; this.over = false; this.lamp = 0; this.call = 0; this.line = '';
+    setNet(o.net || 1); this.o = o; this.lv = LEVELS[o.level]; this.players.length = 0; this.score = [0, 0]; this.aiShots = [0, 0]; this.period = 1; this.clock = (o.minutes || 3) * 60; this.stats = { shots: 0, goals: 0, saves: 0, against: 0, steals: 0, best: 0, tries: 0, wins: 0, passes: 0 }; this.over = false; this.lamp = 0; this.call = 0; this.line = '';
     const hr = { att: 'C', def: 'LD', gar: 'G' }[o.role];
     if (o.mode === 'match') { const R = o.size === 5 ? ['C', 'LW', 'RW', 'LD', 'RD', 'G'] : ['C', 'LW', 'LD', 'G']; for (const t of [0, 1]) for (const r of R) this.mk(t, r, t === 0 && r === hr); }
     else if (o.mode === 'solo') this.mk(0, 'C', true);
@@ -241,7 +241,7 @@ export class Game {
   release(p, vx, vy, vz, shot) { const k = this.puck; k.holder = null; layFlat(k, p.shoots * k.vel.set(vx, vy, vz).length() * 4); k.last = p; k.dump = p.pos.z; p.cool = .45; k.speed = k.vel.length(); k.shooter = shot ? p : null; if (shot) { this.aiShots[p.team]++; this.shotAt = this.time; for (const g of this.players) if (g.goalie) { g.seen = 0; g.err = rand(-1, 1) * this.lv.noise; } } this.h.sound('stick', k.pos, k.speed * .7); }
   shoot(p) {
     const k = this.puck, t = p.team, gz = Zu(t, RINK.goal), g = this.players.find(o => o.goalie && o.team !== t), lv = this.lv, gap = g ? g.pos.x : 0;
-    const side = Math.random() < .7 ? -Math.sign(gap + rand(-.25, .25)) || 1 : Math.sign(rand(-1, 1)), tx = side * rand(.55, .86) + rand(-lv.err, lv.err), ty = Math.random() < .45 ? rand(.05, .3) : rand(.5, 1.1) + rand(-lv.err, lv.err) * .5, sp = lv.shot * rand(.75, 1.05), dx = tx - k.pos.x, dz = gz - k.pos.z, d = Math.hypot(dx, dz), T = Math.max(d, 3) / sp;
+    const side = Math.random() < .7 ? -Math.sign(gap + rand(-.25, .25)) || 1 : Math.sign(rand(-1, 1)), tx = side * rand(.55, .86) * NET.k + rand(-lv.err, lv.err), ty = Math.random() < .45 ? rand(.05, .3) : rand(.5, 1.1) * NET.k + rand(-lv.err, lv.err) * .5, sp = lv.shot * rand(.75, 1.05), dx = tx - k.pos.x, dz = gz - k.pos.z, d = Math.hypot(dx, dz), T = Math.max(d, 3) / sp;
     this.release(p, dx / d * sp, Math.max(0, (ty - .02) / T + 4.9 * T), dz / d * sp, true);
   }
   pass(p, o) {
@@ -278,13 +278,13 @@ export class Game {
   goalieAI(p, dt) {
     const k = this.puck, t = p.team, lv = this.lv, gz = Zu(t, -RINK.goal), out = fwd(t); p.look.copy(k.pos);
     const dz = (k.pos.z - gz) * out, ang = Math.atan2(k.pos.x, Math.max(.3, dz)), depth = dz < 0 ? .25 : clamp(.45 + dz * .05, .5, 1.25);
-    let tx = Math.sin(ang) * depth, tz = gz + out * (.18 + Math.cos(ang) * depth * .8), fly = 0, slide = lv.slide * .75; tx = clamp(tx, -.85, .85);
+    let tx = Math.sin(ang) * depth, tz = gz + out * (.18 + Math.cos(ang) * depth * .8), fly = 0, slide = lv.slide * .75; tx = clamp(tx, -.85 * NET.k, .85 * NET.k);
     p.glove.lerp(n.set(-p.shoots * .42, .78 - .2 * p.fly, -.34), 1 - Math.exp(-dt * 6)); p.block.lerp(n.set(p.shoots * .4, .72 - .15 * p.fly, -.3), 1 - Math.exp(-dt * 6));
     const vz = -k.vel.z * out, inc = !k.holder && vz > 5 && dz > 0;
     if (inc) {
       p.seen += dt; const T = Math.max(0, (dz - .6) / vz), x = k.pos.x + k.vel.x * T, y = Math.max(.02, k.pos.y + k.vel.y * T - 4.9 * T * T * (k.pos.y > .03 || k.vel.y > 0 ? 1 : 0));
-      if (T < 1.1 && p.seen > lv.react && Math.abs(x) < 1.35 && y < 1.6) {
-        const e = p.err || 0; tx = clamp(x + e, -.95, .95) * .8; slide = lv.slide; if (y < .55) fly = 1; const lx = (x + e - p.pos.x) * (out < 0 ? 1 : -1); const mv = lv.glove * dt;
+      if (T < 1.1 && p.seen > lv.react && Math.abs(x) < NET.hw + .43 && y < NET.h + .38) {
+        const e = p.err || 0; tx = clamp(x + e, -NET.hw, NET.hw) * .8; slide = lv.slide; if (y < .55) fly = 1; const lx = (x + e - p.pos.x) * (out < 0 ? 1 : -1); const mv = lv.glove * dt;
         if (y > .3) { const gl = lx * -p.shoots > 0 ? p.glove : p.block; n.set(clamp(lx, -.95, .95), clamp(y, .3, 1.35), -.38).sub(gl); const l = n.length(); if (l > mv) n.multiplyScalar(mv / l); gl.add(n); }
       }
     } else { p.seen = 0; if (dz < 2.5 && Math.abs(k.pos.x) < 2) fly = .75; }

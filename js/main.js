@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Rink } from './rink.js';
-import { Squad, bladeGeo } from './players.js';
+import { Squad, bladeGeo, sweep } from './players.js';
 import { Game, LEVELS } from './game.js';
 import { Sound } from './audio.js';
 import { Hud } from './hud.js';
@@ -9,7 +9,7 @@ import { rinkSDF, RINK, layFlat } from './physics.js';
 
 const $ = id => document.getElementById(id), V3 = THREE.Vector3, clamp = THREE.MathUtils.clamp;
 const OPT_KEY = 'glace-vive-options-v1';
-const opt = { role: 'att', mode: 'match', size: 3, level: 'junior', power: 'aide', shoots: 1, minutes: 3, comfort: 1, handLen: 1.25, skate: 'joy', height: 0 };
+const opt = { role: 'att', mode: 'match', size: 3, level: 'junior', power: 'aide', shoots: 1, minutes: 3, comfort: 1, handLen: 1.25, skate: 'joy', height: 0, net: 1.15 };
 try { Object.assign(opt, JSON.parse(localStorage.getItem(OPT_KEY)) || {}); } catch { /* stockage absent */ }
 const save = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opt)); } catch { /* idem */ } };
 const ROWS = [
@@ -19,6 +19,7 @@ const ROWS = [
   ['Niveau', 'level', [['novice', 'Novice'], ['junior', 'Junior'], ['pro', 'Pro']]],
   ['Tirs', 'power', [['aide', 'Assistés'], ['reel', 'Réalistes']]],
   ['Lancer', 'shoots', [[-1, 'Gauche'], [1, 'Droite']]],
+  ['But', 'net', [[1, 'Officiel'], [1.15, 'Grand']]],
   ['Patiner', 'skate', [['joy', 'Joystick'], ['lean', 'En se penchant']]]
 ];
 const isG = () => opt.role === 'gar' && opt.mode !== 'solo';
@@ -35,8 +36,27 @@ const rink = new Rink(renderer, scene), squad = new Squad(scene, rink.shadowTex)
 // ---------- bâton et gants du joueur ----------
 const own = new THREE.Group(); scene.add(own); own.visible = false;
 const M = o => new THREE.MeshStandardMaterial({ roughness: .5, ...o }), part = (g, m) => { const o = new THREE.Mesh(g, m); o.matrixAutoUpdate = false; own.add(o); return o; };
-const sg = new THREE.BoxGeometry(.022, 1, .03); sg.translate(0, .5, 0);
-const oBlade = part(bladeGeo(1, -1), M({ color: '#17181b', roughness: .85 })), oBladeL = part(bladeGeo(1, 1), oBlade.material), oShaft = part(sg, M({ color: '#1b1e24', roughness: .3 })), oStripe = part(new THREE.BoxGeometry(.0235, .22, .0315), M({ color: '#c4122f' })), oTape = part(new THREE.BoxGeometry(.03, .15, .036), M({ color: '#f1f1ee', roughness: .9 }));
+const paint = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; f(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t; };
+// manche en carbone : tissage, bandes et lettrage sur les deux faces larges
+const shaftTex = paint(256, 2048, (g, w, h) => {
+  g.fillStyle = '#15171b'; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 8) for (let x = 0; x < w; x += 8) { g.fillStyle = (x + y) / 8 % 2 ? '#1d2026' : '#111317'; g.fillRect(x, y, 8, 8); }
+  for (const x of [0, 128]) { g.save(); g.beginPath(); g.rect(x, 0, 128, h); g.clip(); g.fillStyle = '#c4122f'; g.beginPath(); g.moveTo(x, 1180); g.lineTo(x + 128, 1060); g.lineTo(x + 128, 1500); g.lineTo(x, 1620); g.fill(); g.fillStyle = '#f2f3f4'; g.beginPath(); g.moveTo(x, 1660); g.lineTo(x + 128, 1540); g.lineTo(x + 128, 1570); g.lineTo(x, 1690); g.fill(); g.translate(x + 64, 760); g.rotate(-Math.PI / 2); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#f2f3f4'; g.font = '800 76px "Barlow Condensed", Impact, sans-serif'; g.fillText('GLACE VIVE', 0, 0); g.font = '600 40px "Barlow Condensed", Impact, sans-serif'; g.fillText('85 FLEX', -330, 0); g.restore(); }
+});
+// ruban : spires inclinées qui se chevauchent
+const tapeTex = (base, line, from) => paint(1024, 128, (g, w, h) => { g.fillStyle = '#17191d'; g.fillRect(0, 0, w, h); g.fillStyle = base; g.fillRect(from * w, 0, w, h); for (let x = from * w; x < w + 60; x += 46) { g.strokeStyle = line; g.lineWidth = 4; g.beginPath(); g.moveTo(x, 0); g.lineTo(x - 26, h); g.stroke(); g.strokeStyle = '#ffffff18'; g.lineWidth = 3; g.beginPath(); g.moveTo(x + 5, 0); g.lineTo(x - 21, h); g.stroke(); } for (let i = 0; i < 5000; i++) { g.fillStyle = i % 2 ? '#ffffff0c' : '#0000001c'; g.fillRect(from * w + Math.random() * w, Math.random() * h, 2, 2); } });
+const ringsY = (ys, a, b) => ys.map((y, i) => ({ c: new V3(0, y, 0), n: new V3(0, 0, 1), z: new V3(1, 0, 0), a: a[i] ?? a[0], b: b[i] ?? b[0] }));
+const darkTape = tapeTex('#24262b', '#0b0c0e', .16), lightTape = tapeTex('#eeeeea', '#b9bab6', .16), bladeMat = M({ map: darkTape, roughness: .88, side: THREE.DoubleSide });
+const oBlade = part(bladeGeo(1, -1), bladeMat), oBladeL = part(bladeGeo(1, 1), bladeMat);
+const oShaft = part(sweep(ringsY([0, 1], [.0148], [.0098])), M({ map: shaftTex, roughness: .28, metalness: .15, side: THREE.DoubleSide }));
+const gripTape = paint(64, 512, (g, w, h) => { g.fillStyle = '#f1f1ee'; g.fillRect(0, 0, w, h); g.strokeStyle = '#b5b6b2'; g.lineWidth = 3; for (let y = -30; y < h; y += 34) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + 26); g.stroke(); } });
+const oTape = part(sweep(ringsY([-.09, -.088, .075, .08, .1, .106, .1061], [.0155, .0162, .0162, .021, .021, .017, .001], [.0105, .0114, .0114, .017, .017, .013, .001])), M({ map: gripTape, roughness: .95, side: THREE.DoubleSide }));
+// col : transition moulée entre la palette et le manche, recalculée si l'angle du bâton change
+const oNeck = part(new THREE.BufferGeometry(), M({ color: '#17191d', roughness: .3, metalness: .15, side: THREE.DoubleSide })), neckDir = new V3(); let neckScale = 0;
+function neck(up, sc) {
+  if (neckDir.angleTo(up) < .015 && neckScale === sc) return; neckDir.copy(up); neckScale = sc; const A = new V3(.05, .034, 0).multiplyScalar(sc), B = new V3(.002, .026, 0).multiplyScalar(sc), C = up.clone().multiplyScalar(.15), z = new V3(0, 0, 1), rings = [], xo = new V3(1, 0, 0); xo.addScaledVector(up, -xo.dot(up)).normalize(); const zs = new V3().crossVectors(xo, up).normalize();
+  for (let i = 0; i <= 14; i++) { const t = i / 14, e = t * t * (3 - 2 * t), c = A.clone().multiplyScalar((1 - t) ** 2).addScaledVector(B, 2 * t * (1 - t)).addScaledVector(C, t * t), T = B.clone().sub(A).multiplyScalar(1 - t).addScaledVector(C.clone().sub(B), t).normalize(); const zi = z.clone().lerp(zs, e); zi.addScaledVector(T, -zi.dot(T)).normalize(); rings.push({ c, n: new V3().crossVectors(zi, T).normalize(), z: zi, a: (.029 * sc) * (1 - e) + .0149 * e, b: .0045 * (1 - e) + .0099 * e }); }
+  oNeck.geometry.dispose(); oNeck.geometry = sweep(rings); 
+}
 const gg = new THREE.CapsuleGeometry(.052, .055, 6, 14); gg.scale(1, 1, 1.15); const oG1 = part(gg, M({ color: '#a50d25', roughness: .8 })), oG2 = part(gg, oG1.material), oBlock = part(new THREE.BoxGeometry(.2, .36, .07), M({ color: '#f3f1ec' }));
 
 let demo = true, paused = false, inXR = false, ar = false, calib = loadCalibration(), cal = null, helper = false;
@@ -160,10 +180,10 @@ function floorClamp() { t1.setFromMatrixPosition(bladeNow); const toe = t2.set(.
 function limit() { const n = t2, d = rinkSDF(head.x, head.z, n) + .35; if (d > 0) { rig.position.addScaledVector(n, -d); head.addScaledVector(n, -d); const v = vel.dot(n); if (v > 0) vel.addScaledVector(n, -v); rig.updateMatrixWorld(true); } if (!isG() && !demo) { t1.copy(head); game.cage(t1, .3); rig.position.x += t1.x - head.x; rig.position.z += t1.z - head.z; head.x = t1.x; head.z = t1.z; rig.updateMatrixWorld(true); } }
 const bx = new V3(), by = new V3(), bz = new V3();
 function drawOwn(on, goalie) {
-  own.visible = on; if (!on) return; const left = opt.shoots < 0; me.fore = left ? 1 : -1; me.scale = goalie ? 1.25 : 1; oBlade.visible = !left; oBladeL.visible = left; const b = left ? oBladeL : oBlade; b.matrix.copy(bladeNow).scale(t1.set(me.scale, me.scale, 1)); b.matrixWorldNeedsUpdate = true; oBlade.material.color.set(goalie ? '#eeeeea' : '#17181b');
+  own.visible = on; if (!on) return; const left = opt.shoots < 0; me.fore = left ? 1 : -1; me.scale = goalie ? 1.25 : 1; oBlade.visible = !left; oBladeL.visible = left; const b = left ? oBladeL : oBlade; b.matrix.copy(bladeNow).scale(t1.set(me.scale, me.scale, 1)); b.matrixWorldNeedsUpdate = true; const tm = goalie ? lightTape : darkTape; if (bladeMat.map !== tm) { bladeMat.map = tm; bladeMat.needsUpdate = true; }
   t2.setFromMatrixPosition(bladeNow); by.subVectors(topW, t2); const L = by.length() + .12; by.normalize(); bz.setFromMatrixColumn(bladeNow, 0); bz.addScaledVector(by, -bz.dot(by)).normalize(); bx.crossVectors(by, bz);
   const at = (o, d, sy = 1) => { o.matrix.makeBasis(bx, by, bz).scale(t1.set(1, sy, 1)).setPosition(bx2.copy(t2).addScaledVector(by, d)); o.matrixWorldNeedsUpdate = true; };
-  at(oShaft, .02, L); at(oStripe, .45); at(oTape, L - .06); at(oG1, L - .13); at(oG2, L - .13 - lowGap); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14);
+  at(oShaft, .145, L - .15); at(oTape, L - .1); neck(bx2.copy(by).transformDirection(mt.copy(bladeNow).invert()), me.scale); oNeck.matrix.copy(bladeNow); oNeck.matrixWorldNeedsUpdate = true; at(oG1, L - .13); at(oG2, L - .13 - lowGap); oG2.visible = !goalie; oG1.visible = !goalie; oBlock.visible = goalie; at(oBlock, L - .14);
 }
 const bx2 = new V3();
 
@@ -237,4 +257,4 @@ $('opts').addEventListener('change', e => choose(`${e.target.name}:${e.target.va
 function drawScore() { const s = game.stats; $('ptitle').textContent = game.over ? 'Match terminé' : 'Pause'; $('pstats').textContent = opt.mode === 'match' ? `${game.score[0]} à ${game.score[1]}. ` + (isG() ? `${s.saves} arrêts.` : `${s.goals} buts, ${s.shots} tirs cadrés, ${s.steals} rondelles volées.`) + (s.best ? ` Meilleur tir : ${Math.round(s.best * 3.6)} km/h.` : '') : game.line; $('cont').textContent = game.over ? 'Rejouer' : 'Continuer'; }
 function syncPage() { for (const [, k] of ROWS) { const r = $(`${k}-${opt[k]}`); if (r) r.checked = true; } $('stickst').textContent = calib ? (calib.real ? `Vrai bâton calibré, précision ${Math.round(calib.rms * 1000)} mm.` : '') : 'Bâton tenu avec les deux manettes, ou attache-en une à ton vrai bâton.'; }
 syncPage(); document.body.classList.add('ready');
-window.__gv = { duo, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };
+window.__gv = { duo, squad, game, me, opt, rig, hud, head, vel, renderer, scene, camera, get calib() { return calib; }, get cal() { return cal; }, get state() { return { demo, paused, inXR, ar }; }, choose, bladeNow };

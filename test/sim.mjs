@@ -5,7 +5,7 @@ const { Squad } = await import('../js/players.js'), { Game } = await import('../
 const [role = 'demo', mode = 'match', level = 'junior', size = '5'] = process.argv.slice(2), ev = {}; let T = 0;
 const squad = new Squad(new THREE.Scene(), null), me = { head: new THREE.Vector3(0, 1.7, 0), vel: new THREE.Vector3(), yaw: 0, blade0: null, blade1: null, fly: 0, fore: -1, gain: 1.9, scale: 1, assist: true, glove: null, grip: null };
 const g = new Game({ roster: p => squad.roster(p), sound: () => {}, haptic: () => {}, msg: a => { ev[a] = (ev[a] || 0) + 1; }, place: (p, y) => { me.head.set(p.x, 1.7, p.z); me.yaw = y; }, over: () => {} });
-g.start({ role: role === 'demo' ? null : role, mode, level, size: +size, minutes: 3, shoots: 1 }); const dt = 1 / 72, k = g.puck; let own = [0, 0], cool = 0, far = 0, stuck = 0, mx = 0;
+g.start({ role: role === 'demo' ? null : role, mode, level, size: +size, minutes: 3, shoots: 1, net: +(process.argv[6] || 1) }); const dt = 1 / 72, k = g.puck; let own = [0, 0], cool = 0, far = 0, stuck = 0, mx = 0;
 const N = mode === 'match' ? 72 * 720 : 72 * 400;
 for (let i = 0; i < N && !g.over; i++) {
   T += dt; cool -= dt; const m = g.me; let inp = null;

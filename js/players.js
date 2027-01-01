@@ -1,6 +1,9 @@
 // Joueurs procéduraux : squelette par cinématique inverse, rendu par instances (un appel par type de pièce).
 import * as THREE from 'three';
 import { mergeGeometries } from './merge.js';
+import { drawLogo } from './logo.js';
+import { bendAt, BLADE } from './physics.js';
+const K = 1.07; // patineurs : 1,88 m debout, plus les patins
 
 export const MAX = 12;
 const pool = Array.from({ length: 96 }, () => new THREE.Vector3()); let pi = 0;
@@ -25,6 +28,8 @@ function parts() {
     torso: [lathe([[0, 0], [.2, 0], [.215, .12], [.225, .45], [.26, .78], [.2, .94], [.09, 1.02], [0, 1.02]], 18, 1, .68), 1, cloth()],
     hem: [lathe([[.206, .05], [.222, .06], [.229, .17], [.215, .18]], 18, 1.01, .7), 1, cloth()],
     yoke: [lathe([[.262, .74], [.268, .79], [.206, .955], [.1, 1.03]], 18, 1, .7), 1, cloth()],
+    stripe2: [lathe([[.2, .385], [.229, .39], [.258, .71], [.22, .715]], 18, 1.01, .69), 1, cloth()], stripe: [lathe([[.2, .435], [.236, .44], [.257, .66], [.22, .665]], 18, 1.015, .7), 1, cloth()],
+    crest: [(() => { const g = new THREE.PlaneGeometry(.31, .31, 8, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, -1.6 * p.getX(i) ** 2); return g; })(), 1, (() => { const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); g.translate(128, 128); g.scale(112, 112); drawLogo(g); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return new THREE.MeshLambertMaterial({ map: t, alphaTest: .4 }); })()],
     pants: [lathe([[0, 0], [.13, 0], [.19, .2], [.215, .55], [.2, 1], [0, 1]], 16, 1, .78), 1, dark('#10151d')],
     upper: [limb(.095, .088, .075), 2, cloth()], fore: [limb(.075, .075, .062), 2, cloth()], band: [lathe([[.079, .42], [.081, .44], [.079, .66], [.076, .68]], 12), 2, cloth()],
     glove: [mergeGeometries([box(.11, .1, .13), box(.12, .1, .06, 0, 0, .085)]), 2, dark('#14181f')],
@@ -39,15 +44,25 @@ function parts() {
     blade: [bladeGeo(1), 1, dark('#1a1c20')], gblade: [mergeGeometries([bladeGeo(1.25), box(.03, .6, .09, -.2, .33, 0).rotateZ(.62)]), 1, dark('#f1f1ee')]
   };
 }
-export function bladeGeo(s, fore = -1, len = .31) {
-  const g = new THREE.BoxGeometry(len * s, .075 * s, .011, 12, 3, 1), p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) { const x = p.getX(i) + len * s / 2, y = p.getY(i) + .0375 * s, u = x / (len * s); let yy = y; if (u > .75) yy = y * (1 - ((u - .75) / .25) ** 2 * .42) + ((u - .75) / .25) ** 2 * .008; yy *= .82 + .18 * Math.min(1, u * 1.4); p.setXYZ(i, x, yy, p.getZ(i) + fore * .18 * x * x); }
+/** Palette : talon étroit, pointe arrondie, léger berceau, courbe réelle de la physique et face qui s'ouvre vers la pointe. */
+export function bladeGeo(s, fore = -1, len = BLADE.len) {
+  const g = new THREE.BoxGeometry(len * s, 1, 1, 36, 8, 2), p = g.attributes.position, uv = g.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) / (len * s) + .5, v = p.getY(i) + .5, x = u * len * s, e = Math.max(0, (u - .8) / .2), round = Math.sqrt(Math.max(.02, 1 - e * e));
+    const lo = (.005 * (2 * u - 1) ** 4 + .014 * e ** 3) * s, h = (.06 + .018 * Math.sin(Math.min(1, u * 1.35) * Math.PI / 2)) * s, heel = Math.sqrt(Math.max(0, 1 - Math.max(0, (.1 - u) / .1) ** 2)), hi = lo + (h - lo) * (.15 + .85 * round) * (.3 + .7 * heel), edge = Math.min(1, 4 * v * (1 - v) + .55), y = lo + (hi - lo) * v;
+    p.setXYZ(i, x, y, p.getZ(i) * (.0105 - .0045 * u) * edge + fore * (bendAt(x) - .12 * u * (y - .035 * s))); uv.setXY(i, u, v);
+  }
   g.computeVertexNormals(); return g;
+}
+/** Corps balayé : rings = [{c, n, z, a, b}] (centre, axes de section, demi-largeurs). Section rectangulaire à coins arrondis. */
+export function sweep(rings, seg = 20) {
+  const p = [], uv = [], idx = []; rings.forEach((r, i) => { for (let j = 0; j <= seg; j++) { const t = j / seg * Math.PI * 2, c = Math.cos(t), s = Math.sin(t), f = x => Math.sign(x) * Math.abs(x) ** .42, q = r.c.clone().addScaledVector(r.n, f(c) * r.a).addScaledVector(r.z, f(s) * r.b); p.push(q.x, q.y, q.z); uv.push(j / seg, i / (rings.length - 1)); if (i && j) { const k = i * (seg + 1) + j; idx.push(k - seg - 2, k - 1, k - seg - 1, k - 1, k, k - seg - 1); } } });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
 }
 
 const KIT = [
-  { torso: '#b80f2a', hem: '#f4f4f2', yoke: '#f4f4f2', upper: '#b80f2a', fore: '#b80f2a', band: '#f4f4f2', shin: '#b80f2a', sock: '#f4f4f2', helmet: '#a50d25', mask: '#f4f4f2', pad: '#f3f1ec', trapper: '#b80f2a', blocker: '#f3f1ec', num: '#f4f4f2' },
-  { torso: '#16315c', hem: '#8fd0ee', yoke: '#16315c', upper: '#16315c', fore: '#16315c', band: '#8fd0ee', shin: '#16315c', sock: '#8fd0ee', helmet: '#10223f', mask: '#8fd0ee', pad: '#dfeef6', trapper: '#16315c', blocker: '#dfeef6', num: '#ffffff' }
+  { torso: '#b80f2a', stripe: '#17336b', stripe2: '#f4f4f2', hem: '#17336b', yoke: '#b80f2a', upper: '#b80f2a', fore: '#b80f2a', band: '#17336b', shin: '#b80f2a', sock: '#17336b', helmet: '#17336b', mask: '#f4f4f2', pad: '#f3f1ec', trapper: '#b80f2a', blocker: '#f3f1ec', num: '#f4f4f2' },
+  { torso: '#16315c', stripe: '#16315c', stripe2: '#16315c', hem: '#8fd0ee', yoke: '#16315c', upper: '#16315c', fore: '#16315c', band: '#8fd0ee', shin: '#16315c', sock: '#8fd0ee', helmet: '#10223f', mask: '#8fd0ee', pad: '#dfeef6', trapper: '#16315c', blocker: '#dfeef6', num: '#ffffff' }
 ];
 const NUMS = [9, 19, 14, 4, 27, 31, 10, 17, 88, 5, 44, 35], SKIN = ['#e7b796', '#c68c66', '#8b583b', '#f0c8aa'];
 
@@ -82,9 +97,9 @@ export class Squad {
     for (const { o } of Object.values(this.parts)) o.instanceMatrix.needsUpdate = true; this.shadow.instanceMatrix.needsUpdate = true;
   }
   ghost(p) { const { L } = this.basis(p); for (let j = 0; j < 2; j++) { const s = j ? 1 : -1; p.caps[j].A.copy(L(s * .22, .06, .05)); p.caps[j].B.copy(L(s * .12, .8, .1)); } }
-  basis(p) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); const L = (x, y, z) => v(p.pos.x + c * x + s * z, y, p.pos.z - s * x + c * z); const D = (x, y, z) => v(c * x + s * z, y, -s * x + c * z); return { L, D }; }
+  basis(p, k = 1) { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); const L = (x, y, z) => v(p.pos.x + k * (c * x + s * z), y * k, p.pos.z + k * (-s * x + c * z)); const D = (x, y, z) => v(c * x + s * z, y, -s * x + c * z); return { L, D }; }
   skater(p, i) {
-    const { L, D } = this.basis(p), f = D(0, 0, -1), sp = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 7), side = p.shoots, st = p.stun > 0 ? Math.min(1, p.stun * 2) : 0;
+    const { L, D } = this.basis(p, K), f = D(0, 0, -1), sp = Math.min(1, Math.hypot(p.vel.x, p.vel.z) / 7), side = p.shoots, st = p.stun > 0 ? Math.min(1, p.stun * 2) : 0;
     const low = .04 * sp + .32 * st, bob = .02 * Math.sin(p.phase * 2) * sp, lean = p.lean * .35;
     const hip = L(lean * .5, .88 - low + bob, .1), chest = L(lean * 1.25, 1.3 - low * 1.5 + bob, -.2 - .1 * sp - .15 * st);
     const head = L(lean * 1.5, 1.6 - low * 1.7 + bob, -.34 - .13 * sp - .15 * st);
@@ -93,7 +108,7 @@ export class Squad {
     for (let j = 0; j < 2; j++) {
       const s = j ? 1 : -1, ph = p.phase + j * Math.PI, push = Math.max(0, Math.sin(ph)), rec = Math.max(0, Math.sin(ph + 1.9)) * (1 - push);
       const foot = L(s * (.17 + .3 * sp * push) + lean * -.2, .11 + .1 * sp * rec, -.08 + .5 * sp * push - .1 * sp * rec), h = L(s * .11 + lean * .5, .84 - low + bob, .08);
-      p.caps[j].A.copy(foot).setY(foot.y - .05); p.caps[j].B.copy(h); const knee = this.joint(h, foot, .43, .41, D(s * .25, 0, -1)), toe = D(s * (.25 + .7 * push * sp), 0, -1).normalize();
+      p.caps[j].A.copy(foot).setY(foot.y - .05); p.caps[j].B.copy(h); const knee = this.joint(h, foot, .43 * K, .41 * K, D(s * .25, 0, -1)), toe = D(s * (.25 + .7 * push * sp), 0, -1).normalize();
       this.seg('thigh', i, j, h, knee, f); this.seg('shin', i, j, knee, foot, f); this.seg('sock', i, j, knee, foot, f);
       X.crossVectors(v(0, 1, 0), toe.negate()).normalize(); Z.copy(toe); M.makeBasis(X, Y.set(0, 1, 0), Z).setPosition(foot.x, foot.y - .11, foot.z); this.put('skate', i, j, M); this.put('steel', i, j, M);
     }
@@ -103,16 +118,17 @@ export class Squad {
     const butt = v().copy(top).addScaledVector(sh, -.08), heel = v().copy(bl).addScaledVector(sh, -.02), low2 = v().copy(top).addScaledVector(sh, .48);
     this.seg('shaft', i, 0, butt, heel, D(side, 0, 0)); this.seg('tape', i, 0, butt, heel, D(side, 0, 0), false);
     X.copy(sh).setY(0).normalize(); X.addScaledVector(D(side, 0, -.2), .35).normalize(); Z.crossVectors(X, Y.set(0, 1, 0)).normalize(); M.makeBasis(X, Y, Z).setPosition(bl); this.put('blade', i, 0, M);
-    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(D(s * .25, .07, .03)), el = this.joint(sho, hand, .3, .3, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); this.seg('band', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); this.put('glove', i, j, M); });
+    [[-side, top], [side, low2]].forEach(([s, hand], j) => { const sho = v().copy(chest).add(D(s * .25, .07, .03)), el = this.joint(sho, hand, .3 * K, .3 * K, D(s * 1, -.7, .35)); this.seg('upper', i, j, sho, el, f); this.seg('fore', i, j, el, hand, f); this.seg('band', i, j, el, hand, f); Z.subVectors(el, hand).normalize(); X.crossVectors(sh, Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(hand); this.put('glove', i, j, M); });
     p.caps[2].A.copy(hip); p.caps[2].B.copy(chest);
   }
   body(p, i, hip, chest, head, up, f, goalie) {
     const top = v().copy(chest).addScaledVector(up, .14), pb = v().copy(hip).addScaledVector(up, -.22), pt = v().copy(hip).addScaledVector(up, .1), base = v().copy(hip).addScaledVector(up, -.02), back = v().copy(f).negate();
-    for (const k of ['torso', 'hem', 'yoke']) this.seg(k, i, 0, base, top, back); this.seg('pants', i, 0, pb, pt, back);
+    for (const k of ['torso', 'hem', 'yoke', 'stripe2', 'stripe']) this.seg(k, i, 0, base, top, back); this.seg('pants', i, 0, pb, pt, back);
     // la tête regarde la rondelle
     const look = v().copy(p.look).sub(head); look.y *= .6; look.normalize(); Z.copy(look).negate(); X.crossVectors(Y.set(0, 1, 0), Z).normalize(); Y.crossVectors(Z, X); M.makeBasis(X, Y, Z).setPosition(head);
     if (goalie) { this.put('mask', i, 0, M); this.put('cage', i, 0, M); } else { for (const k of ['head', 'face', 'nose']) this.put(k, i, 0, M); this.put('helmet', i, 0, M); this.put('visor', i, 0, M); }
-    const n = this.nums[i], l = top.distanceTo(base); Y.copy(up); Z.copy(back).addScaledVector(Y, -back.dot(Y)).normalize(); X.crossVectors(Y, Z); n.matrix.makeBasis(X, Y, Z).setPosition(v().copy(base).addScaledVector(up, l * .56).addScaledVector(Z, .166)); n.matrixWorldNeedsUpdate = true; n.visible = true;
+    const n = this.nums[i], l = top.distanceTo(base); Y.copy(up); Z.copy(back).addScaledVector(Y, -back.dot(Y)).normalize(); X.crossVectors(Y, Z); n.matrix.makeBasis(X, Y, Z).setPosition(v().copy(base).addScaledVector(up, l * .6).addScaledVector(Z, .19)); n.matrixWorldNeedsUpdate = true; n.visible = true;
+    if (p.team === 0) { Z.negate(); X.negate(); M.makeBasis(X, Y, Z).setPosition(v().copy(base).addScaledVector(up, l * .64).addScaledVector(Z, .192)); this.put('crest', i, 0, M); }
   }
   goalie(p, i) {
     const { L, D } = this.basis(p), f = D(0, 0, -1), b = p.fly, side = p.shoots;

@@ -1,6 +1,7 @@
 // Aréna : glace, bandes, baies vitrées, buts, gradins, éclairage et tableau de pointage.
 import * as THREE from 'three';
 import { RINK, NET, PUCK } from './physics.js';
+import { drawLogo } from './logo.js';
 
 const tex = (c, aniso = 8) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = aniso; return t; };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
@@ -43,9 +44,7 @@ function iceTexture() {
     g.arc(0, sz * RINK.goal, 1.83, sz > 0 ? Math.PI + a : Math.PI - a, sz > 0 ? -a : a, sz < 0); g.lineTo(1.22, sz * RINK.goal); g.fill(); g.stroke();
   }
   // logo central
-  g.save(); g.fillStyle = RED; g.beginPath(); g.arc(0, 0, 2.6, 0, 7); g.fill(); g.fillStyle = '#f4f8fb'; g.beginPath(); g.arc(0, 0, 2.35, 0, 7); g.fill();
-  g.fillStyle = '#12233f'; g.beginPath(); g.moveTo(-1.7, .9); g.lineTo(-.55, -1.3); g.lineTo(0, -.3); g.lineTo(.55, -1.3); g.lineTo(1.7, .9); g.lineTo(.8, .9); g.lineTo(0, 1.6); g.lineTo(-.8, .9); g.fill();
-  g.fillStyle = RED; g.fillRect(-.9, .15, .6, .16); g.fillRect(.3, .15, .6, .16); g.restore();
+  g.save(); g.scale(3, 3); drawLogo(g); g.restore();
   g.lineCap = 'round';
   for (let i = 0; i < 1500; i++) {
     const x = (Math.random() - .5) * 26, z = (Math.random() - .5) * 61, a = Math.random() * 7, l = .4 + Math.random() * 2.4;
@@ -116,6 +115,7 @@ export class Rink {
     const cap = []; const ci = []; pts.forEach((p, i) => { cap.push(p.x, 1.07, p.y, out[i].x, 1.07, out[i].y); const a = i * 2, b = ((i + 1) % pts.length) * 2; ci.push(a, a + 1, b, b, a + 1, b + 1); });
     const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cap, 3)); cg.setIndex(ci); cg.computeVertexNormals(); add(cg, std({ color: RED, roughness: .5, side: THREE.DoubleSide }));
     const glass = add(wall(outline(-.05), 1.07, RINK.glass, 2.4), new THREE.MeshBasicMaterial({ color: '#cfe6ef', transparent: true, opacity: .075, side: THREE.DoubleSide, depthWrite: false })); glass.renderOrder = 5;
+    add(wall(outline(-.05), RINK.glass - .025, RINK.glass, 2.4), new THREE.MeshBasicMaterial({ color: '#dff1f7', transparent: true, opacity: .55, side: THREE.DoubleSide }));
     const posts = [], gp = outline(-.05); let acc = 0;
     gp.forEach((p, i) => { const q = gp[(i + 1) % gp.length], l = p.distanceTo(q), n = Math.max(1, Math.round(l / 2.4)); acc += l; if (l < 1.4 && i % 3) return; for (let k = 0; k < n; k++) posts.push(p.clone().lerp(q, k / n)); });
     const pi = new THREE.InstancedMesh(new THREE.BoxGeometry(.035, RINK.glass - 1.07, .035), std({ color: '#9fb0ba', metalness: .7, roughness: .35 }), posts.length), M = new THREE.Matrix4();
@@ -125,14 +125,14 @@ export class Rink {
     const red = std({ color: '#d5122d', roughness: .35, metalness: .2 }), nm = new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: .7 });
     this.goals = [1, -1].map(s => {
       const g = new THREE.Group(); g.position.z = s * RINK.goal; if (s < 0) g.rotation.y = Math.PI; this.group.add(g);
-      const tube = (a, b, r = NET.post) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = add(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 12), red, g); m.position.copy(A).add(B).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize()); };
+      const cage = new THREE.Group(); g.add(cage); const tube = (a, b, r = NET.post) => { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), m = add(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 12), red, cage); m.position.copy(A).add(B).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize()); };
       const w = NET.hw + NET.post, h = NET.h + NET.post;
       tube([-w, 0, 0], [-w, h, 0]); tube([w, 0, 0], [w, h, 0]); tube([-w, h, 0], [w, h, 0]);
       for (const x of [-w, w]) { tube([x, .03, 0], [x, .03, .75], .02); tube([x, h, 0], [x, h, .5], .02); tube([x, h, .5], [x, .03, .95], .02); }
       tube([-w, .03, .95], [w, .03, .95], .025); tube([-w, h, .5], [w, h, .5], .02);
-      g.add(netMesh(nm));
-      const lamp = add(new THREE.SphereGeometry(.16, 16, 10), new THREE.MeshBasicMaterial({ color: '#4a0b12' })); lamp.position.set(0, 2.95, s * (RINK.hl + .1));
-      return { lamp: lamp.material };
+      cage.add(netMesh(nm));
+      const lamp = add(new THREE.SphereGeometry(.16, 16, 10), new THREE.MeshBasicMaterial({ color: '#4a0b12' })); lamp.position.set(0, RINK.glass + .22, s * (RINK.hl + .1));
+      return { lamp: lamp.material, cage };
     });
     this.stands(std);
     this.board(std);
@@ -190,6 +190,7 @@ export class Rink {
   }
   update(t, excite, lamp) {
     this.crowdUniform.value.set(t, excite);
+    for (const g of this.goals) g.cage.scale.set(NET.k, NET.k, 1);
     this.goals.forEach((g, i) => g.lamp.color.set((lamp === (i ? -1 : 1)) && Math.sin(t * 14) > -.3 ? '#ff1c36' : '#4a0b12'));
   }
 }
